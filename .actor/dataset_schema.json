@@ -1,0 +1,45 @@
+{
+  "actorSpecification": 1,
+  "fields": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "object",
+    "properties": {
+      "status": { "type": "string" },
+      "format": { "type": "string" },
+      "page_count": { "type": "integer" },
+      "elapsed_ms": { "type": "integer" },
+      "chargeable": { "type": "boolean" },
+      "parser": { "type": "string" },
+      "source_file_hash": { "type": "string" },
+      "markdown": { "type": "string" }
+    }
+  },
+  "views": {
+    "overview": {
+      "title": "Extracted Documents Overview",
+      "transformation": {
+        "fields": [
+          "status",
+          "format",
+          "page_count",
+          "elapsed_ms",
+          "chargeable",
+          "parser",
+          "markdown"
+        ]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "status": { "label": "Status", "format": "text" },
+          "format": { "label": "Format", "format": "text" },
+          "page_count": { "label": "Pages", "format": "number" },
+          "elapsed_ms": { "label": "Latency (ms)", "format": "number" },
+          "chargeable": { "label": "Billable", "format": "boolean" },
+          "parser": { "label": "Parser", "format": "text" },
+          "markdown": { "label": "Extracted Markdown", "format": "text" }
+        }
+      }
+    }
+  }
+}
