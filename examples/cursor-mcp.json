@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "hangulparse": {
+      "url": "https://kordata-labs--hangul-parse.apify.actor/mcp",
+      "headers": {
+        "Authorization": "Bearer ${env:APIFY_API_TOKEN}"
+      }
+    }
+  }
+}

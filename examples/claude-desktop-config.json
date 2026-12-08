@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "hangulparse": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "https://kordata-labs--hangul-parse.apify.actor/mcp",
+        "--header",
+        "Authorization: Bearer ${APIFY_API_TOKEN}"
+      ],
+      "env": {
+        "APIFY_API_TOKEN": "apify_api_REPLACE_WITH_YOUR_TOKEN"
+      }
+    }
+  }
+}
