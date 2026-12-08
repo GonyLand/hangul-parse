@@ -2,6 +2,8 @@
 
 **Deterministic Korean public-document parser for AI agents, RAG pipelines, MCP clients, and Apify Pay-Per-Event automation.**
 
+> **Hosted API & Remote MCP (Live on Apify Store)**: [https://apify.com/kordata-labs/hangul-parse](https://apify.com/kordata-labs/hangul-parse) — Try built-in Korean RFP/budget samples for `$0`, pay `$0.02` per successfully parsed document (`+$0.001/page` over 50p, `$0` on failures).
+
 - **Native HWPX (KS X 6101 / OWPML) & HWP 5.0 (OLE2/CFBF) Engine**: Zero external runtime dependencies, **1ms median / 2ms p95** native extraction speed.
 - **Merged-Cell Table Preservation (`colSpan` / `rowSpan`)**: Reconstructs complex Korean government budget & bid tables into both clean GitHub-Flavored Markdown and structured cell-coordinate JSON.
 - **Table-Safe RAG Chunks with Provenance**: Splits documents into chunks carrying deterministic `chunkId`, `headingPath` breadcrumb, `pageStart`/`pageEnd`, `tableIds`, and Korean-aware token estimates. Large tables repeat column headers across split chunks — never broken mid-row.
