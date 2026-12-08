@@ -145,8 +145,20 @@ const doc = await extractDocument({ filePath: './notice.hwpx' });
 const rag = await extractForRag({ url: 'https://example.org/public-rfp.hwp', maxChunkChars: 1200 });
 ```
 
-### 3. Remote MCP Server & REST API (Apify Standby Compatible)
+### 3. Remote MCP Server & REST API (Hosted on Apify Standby + Self-Host)
 
+**Hosted Endpoints (Zero Setup via Apify Standby):**
+- **Base URL**: `https://kordata-labs--hangul-parse.apify.actor` (`Authorization: Bearer <APIFY_API_TOKEN>`)
+- **Remote MCP (Streamable HTTP)**: `https://kordata-labs--hangul-parse.apify.actor/mcp`
+
+**One-Click Client Integrations** (full guide & copy-paste configs in [`docs/INTEGRATIONS.md`](./docs/INTEGRATIONS.md)):
+- **Claude Desktop**: [`examples/claude-desktop-config.json`](./examples/claude-desktop-config.json)
+- **Cursor**: [`examples/cursor-mcp.json`](./examples/cursor-mcp.json)
+- **n8n Workflow**: [`examples/n8n-hangulparse-workflow.json`](./examples/n8n-hangulparse-workflow.json)
+- **LangChain Python Loader**: [`examples/langchain_hangulparse.py`](./examples/langchain_hangulparse.py)
+- **Official MCP Registry Manifest**: [`server.json`](./server.json)
+
+**Self-Host Locally:**
 ```bash
 npm run serve
 # Listening on http://0.0.0.0:8787

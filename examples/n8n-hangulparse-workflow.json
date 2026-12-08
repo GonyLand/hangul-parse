@@ -1,0 +1,80 @@
+{
+  "name": "HangulParse Korean HWP/HWPX to RAG Chunks",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual-trigger-1",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://kordata-labs--hangul-parse.apify.actor/v1/extract_for_rag",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.APIFY_API_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"sampleId\": \"gov-rfp-hwpx\",\n  \"maxChunkChars\": 1200,\n  \"overlapChars\": 150,\n  \"includeHeadingBreadcrumb\": true\n}",
+        "options": {}
+      },
+      "id": "http-hangulparse-1",
+      "name": "HangulParse Extract for RAG",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "chunks",
+        "options": {}
+      },
+      "id": "split-chunks-1",
+      "name": "Split RAG Chunks",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [720, 300]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "HangulParse Extract for RAG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HangulParse Extract for RAG": {
+      "main": [
+        [
+          {
+            "node": "Split RAG Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

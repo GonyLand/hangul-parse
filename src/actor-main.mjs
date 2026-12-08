@@ -40,7 +40,12 @@ export async function runActorMain() {
   const isStandby = process.env.APIFY_META_ORIGIN === 'STANDBY' || process.env.HANGULPARSE_MODE === 'standby';
 
   if (isStandby) {
-    const port = Number(process.env.APIFY_CONTAINER_PORT || process.env.ACTOR_WEB_SERVER_PORT || 8787);
+    const port = Number(
+      process.env.ACTOR_STANDBY_PORT ||
+      process.env.ACTOR_WEB_SERVER_PORT ||
+      process.env.APIFY_CONTAINER_PORT ||
+      8787
+    );
     await startServer({
       port,
       onCharge: async (result) => {
