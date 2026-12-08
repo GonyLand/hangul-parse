@@ -1,0 +1,37 @@
+{
+  "name": "hangulparse",
+  "version": "1.0.0",
+  "description": "Deterministic Korean HWP/HWPX to RAG-ready Markdown, Tables (colspan/rowspan), and Provenance JSON Extraction Engine, MCP Server, and Apify Pay-Per-Event Actor",
+  "type": "module",
+  "license": "MIT",
+  "main": "src/extractor.mjs",
+  "bin": {
+    "hangulparse": "src/cli.mjs"
+  },
+  "scripts": {
+    "start": "node src/actor-main.mjs",
+    "serve": "node src/mcp-server.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "benchmark:generate": "node benchmarks/generate-fixtures.mjs",
+    "benchmark": "node benchmarks/run-benchmark.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "hwp",
+    "hwpx",
+    "hangul",
+    "korean",
+    "rag",
+    "markdown",
+    "document-parser",
+    "mcp",
+    "apify-actor",
+    "owpml"
+  ],
+  "dependencies": {},
+  "optionalDependencies": {
+    "apify": "^3.2.6"
+  }
+}

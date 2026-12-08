@@ -1,0 +1,258 @@
+// @summary: Zero-dependency Remote MCP (JSON-RPC 2.0 Streamable HTTP) + REST API + Apify Standby Server for HangulParse | last-verified: 2026-12-08
+import http from 'node:http';
+import { pathToFileURL } from 'node:url';
+import { extractDocument, extractForRag, getOutputSchema, SCHEMA_VERSION } from './extractor.mjs';
+
+const MAX_JSON_BODY_BYTES = 68 * 1024 * 1024; // allows ~50MB base64 payload
+
+export const MCP_TOOLS = Object.freeze([
+  {
+    name: 'extract_hwp',
+    description:
+      'Extract a Korean HWP (5.0 binary) or HWPX (KS X 6101) document into clean Markdown, heading tree, merged-cell tables JSON, and metadata. Zero-retention privacy. Free built-in samples available via sampleId ("gov-rfp-hwpx", "budget-table-hwp5", "statute-notice-hwpx").',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'Public HTTPS URL of the .hwp or .hwpx document' },
+        base64: { type: 'string', description: 'Base64-encoded binary contents of the .hwp or .hwpx document' },
+        sampleId: {
+          type: 'string',
+          enum: ['gov-rfp-hwpx', 'budget-table-hwp5', 'statute-notice-hwpx'],
+          description: 'Optional built-in Korean public document sample ($0 free test)',
+        },
+        includeChunks: { type: 'boolean', description: 'Also return RAG-ready provenance chunks', default: false },
+        maxChunkChars: { type: 'integer', description: 'Max characters per RAG chunk (default 1200)', default: 1200 },
+      },
+    },
+  },
+  {
+    name: 'extract_document',
+    description:
+      'Extract HWP/HWPX (or Office fallback) document into deterministic Markdown, heading_tree, tables (colSpan/rowSpan preserved), footnotes, and SHA-256 provenance metadata. Failed parses are $0 non-chargeable.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string' },
+        base64: { type: 'string' },
+        sampleId: { type: 'string', enum: ['gov-rfp-hwpx', 'budget-table-hwp5', 'statute-notice-hwpx'] },
+        includeChunks: { type: 'boolean', default: false },
+        maxChunkChars: { type: 'integer', default: 1200 },
+        overlapChars: { type: 'integer', default: 150 },
+      },
+    },
+  },
+  {
+    name: 'extract_for_rag',
+    description:
+      'Extract a Korean HWP/HWPX document directly into table-safe, provenance-tagged RAG chunks (chunkId, headingPath, pageStart/End, tableIds, Korean-aware token count) alongside full Markdown and structured tables.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string' },
+        base64: { type: 'string' },
+        sampleId: { type: 'string', enum: ['gov-rfp-hwpx', 'budget-table-hwp5', 'statute-notice-hwpx'] },
+        maxChunkChars: { type: 'integer', default: 1200 },
+        overlapChars: { type: 'integer', default: 150 },
+        includeHeadingBreadcrumb: { type: 'boolean', default: true },
+      },
+    },
+  },
+  {
+    name: 'get_schema',
+    description: 'Return HangulParse output JSON schema, Pay-Per-Event pricing rules ($0 on failure), and free sample IDs.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+]);
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', (chunk) => {
+      total += chunk.length;
+      if (total > MAX_JSON_BODY_BYTES) {
+        const err = new Error('PAYLOAD_TOO_LARGE');
+        err.statusCode = 413;
+        reject(err);
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (chunks.length === 0) return resolve({});
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch {
+        const err = new Error('INVALID_JSON_BODY');
+        err.statusCode = 400;
+        reject(err);
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(body),
+    'x-hangulparse-schema': SCHEMA_VERSION,
+    'x-retention-policy': 'zero-retention',
+  });
+  res.end(body);
+}
+
+async function handleMcpRpc(rpcReq, { onCharge }) {
+  const id = rpcReq?.id ?? null;
+  const method = rpcReq?.method;
+  const params = rpcReq?.params || {};
+
+  if (method === 'initialize') {
+    return {
+      jsonrpc: '2.0',
+      id,
+      result: {
+        protocolVersion: '2025-03-26',
+        capabilities: { tools: {} },
+        serverInfo: { name: 'hangulparse-mcp', version: '1.0.0' },
+      },
+    };
+  }
+
+  if (method === 'notifications/initialized' || method === 'ping') {
+    return { jsonrpc: '2.0', id, result: {} };
+  }
+
+  if (method === 'tools/list') {
+    return { jsonrpc: '2.0', id, result: { tools: MCP_TOOLS } };
+  }
+
+  if (method === 'tools/call') {
+    const toolName = params.name;
+    const args = params.arguments || {};
+    if (toolName === 'get_schema') {
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: JSON.stringify(getOutputSchema(), null, 2) }],
+          isError: false,
+        },
+      };
+    }
+
+    if (toolName === 'extract_hwp' || toolName === 'extract_document' || toolName === 'extract_for_rag') {
+      const safeInput = {
+        url: args.url,
+        base64: args.base64,
+        sampleId: args.sampleId,
+        includeChunks: toolName === 'extract_for_rag' ? true : Boolean(args.includeChunks),
+        maxChunkChars: args.maxChunkChars,
+        overlapChars: args.overlapChars,
+        includeHeadingBreadcrumb: args.includeHeadingBreadcrumb,
+        allowLocalFile: false, // Hard security boundary for remote callers
+      };
+      const result = toolName === 'extract_for_rag' ? await extractForRag(safeInput) : await extractDocument(safeInput);
+      if (result.chargeable && typeof onCharge === 'function') {
+        await onCharge(result);
+      }
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: JSON.stringify(result) }],
+          isError: result.status !== 'ok',
+        },
+      };
+    }
+
+    return {
+      jsonrpc: '2.0',
+      id,
+      error: { code: -32601, message: `Unknown tool: ${toolName}` },
+    };
+  }
+
+  return {
+    jsonrpc: '2.0',
+    id,
+    error: { code: -32601, message: `Unsupported MCP method: ${method}` },
+  };
+}
+
+export function createHangulParseServer({ onCharge = null } = {}) {
+  return http.createServer(async (req, res) => {
+    try {
+      const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
+      const pathname = urlObj.pathname;
+
+      // Apify Standby readiness probe & general healthcheck
+      if (req.method === 'GET' && (pathname === '/' || pathname === '/health')) {
+        return sendJson(res, 200, {
+          ok: true,
+          service: 'hangulparse',
+          version: '1.0.0',
+          schema_version: SCHEMA_VERSION,
+          retention_policy: 'ZERO_RETENTION_IN_MEMORY_ONLY',
+          endpoints: ['/health', '/v1/schema', '/v1/extract_document', '/v1/extract_for_rag', '/mcp'],
+          standby_probe: Boolean(req.headers['x-apify-container-server-readiness-probe']),
+        });
+      }
+
+      if (req.method === 'GET' && pathname === '/v1/schema') {
+        return sendJson(res, 200, getOutputSchema());
+      }
+
+      if (req.method === 'POST' && (pathname === '/v1/extract_document' || pathname === '/v1/extract_for_rag')) {
+        const body = await readJsonBody(req);
+        const safeInput = {
+          url: body.url,
+          base64: body.base64,
+          sampleId: body.sampleId,
+          engine: body.engine || 'auto',
+          includeChunks: pathname === '/v1/extract_for_rag' ? true : Boolean(body.includeChunks),
+          maxChunkChars: body.maxChunkChars,
+          overlapChars: body.overlapChars,
+          includeHeadingBreadcrumb: body.includeHeadingBreadcrumb,
+          allowLocalFile: false,
+        };
+        const result = pathname === '/v1/extract_for_rag'
+          ? await extractForRag(safeInput)
+          : await extractDocument(safeInput);
+        if (result.chargeable && typeof onCharge === 'function') {
+          await onCharge(result);
+        }
+        return sendJson(res, result.status === 'ok' ? 200 : 422, result);
+      }
+
+      if (req.method === 'POST' && pathname === '/mcp') {
+        const rpc = await readJsonBody(req);
+        const response = await handleMcpRpc(rpc, { onCharge });
+        return sendJson(res, 200, response);
+      }
+
+      return sendJson(res, 404, { ok: false, error: 'NOT_FOUND', path: pathname });
+    } catch (err) {
+      const code = err?.statusCode || 500;
+      return sendJson(res, code, { ok: false, error: err?.message || 'INTERNAL_SERVER_ERROR' });
+    }
+  });
+}
+
+export function startServer({ port = Number(process.env.APIFY_CONTAINER_PORT || process.env.PORT || 8787), host = '0.0.0.0', onCharge = null } = {}) {
+  const server = createHangulParseServer({ onCharge });
+  return new Promise((resolve) => {
+    server.listen(port, host, () => {
+      resolve({ server, port: server.address().port, host });
+    });
+  });
+}
+
+// Start directly when executed as main script
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  startServer().then(({ port, host }) => {
+    console.log(JSON.stringify({ event: 'hangulparse_server_listening', host, port, schema: SCHEMA_VERSION }));
+  });
+}

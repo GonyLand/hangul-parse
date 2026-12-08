@@ -1,0 +1,11 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "HangulParse Extraction Results",
+  "properties": {
+    "results": {
+      "type": "string",
+      "title": "Extracted Markdown, Tables, and RAG Chunks",
+      "template": "{{links.apiDefaultDatasetUrl}}/items"
+    }
+  }
+}

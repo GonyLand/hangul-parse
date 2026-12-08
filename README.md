@@ -1,0 +1,180 @@
+# HangulParse — Korean HWP / HWPX to RAG Markdown, Tables & Provenance JSON
+
+**Deterministic Korean public-document parser for AI agents, RAG pipelines, MCP clients, and Apify Pay-Per-Event automation.**
+
+- **Native HWPX (KS X 6101 / OWPML) & HWP 5.0 (OLE2/CFBF) Engine**: Zero external runtime dependencies, **1ms median / 2ms p95** native extraction speed.
+- **Merged-Cell Table Preservation (`colSpan` / `rowSpan`)**: Reconstructs complex Korean government budget & bid tables into both clean GitHub-Flavored Markdown and structured cell-coordinate JSON.
+- **Table-Safe RAG Chunks with Provenance**: Splits documents into chunks carrying deterministic `chunkId`, `headingPath` breadcrumb, `pageStart`/`pageEnd`, `tableIds`, and Korean-aware token estimates. Large tables repeat column headers across split chunks — never broken mid-row.
+- **Optional LibreOffice + H2Orestart v0.8.0 Container Fallback**: Included in `Dockerfile` (MPL-2.0 + Nanum OFL-1.1 fonts) for legacy HWP 3.0 and Office formats.
+- **Zero-Retention Privacy**: Processed in memory (ephemeral `/tmp` wiped unconditionally on fallback). Never logs filenames or raw content — only SHA-256 digest, MIME type, byte length, page count, and latency.
+- **Fair Pay-Per-Event Billing (`$0` on Failure)**: `$0.02` per successfully parsed document (up to 50 pages), `+$0.001` per additional page above 50 pages, and **`$0` on encrypted, corrupt, unsupported, or built-in sample documents**.
+
+---
+
+## Input → Output Preview (Real Korean HWPX RFP Sample)
+
+Run immediately at `$0` with a built-in Korean public RFP document:
+
+```bash
+node src/cli.mjs sample gov-rfp-hwpx --markdown
+```
+
+**Extracted Markdown Output:**
+
+```markdown
+# 제1장 사업 개요
+
+본 사업은 중앙행정기관 및 지방자치단체가 생산하는 HWP/HWPX 공문서와 복합 표 데이터를 검색증강생성(RAG) 표준 JSON으로 전환하기 위한 기반을 구축함을 목적으로 한다.[^1]
+
+## 1.1 사업 예산 및 추진 일정
+
+*표 1. 단계별 사업 예산 및 산출물 요약 (단위: 백만원)*
+| 구분 | 예산 배정 (국비/지방비) | 예산 배정 (국비/지방비) | 핵심 산출물 |
+| --- | --- | --- | --- |
+| 1단계<br>파서 구축 | 국비 180 | 지방비 60 | HWP/HWPX 구조화 엔진 |
+| 1단계<br>파서 구축 | 국비 90 | 지방비 30 | 병합셀 표 검증 벤치마크 |
+| 합계 | 총 360 백만원 (VAT 포함) |  | 운영 매뉴얼 및 API 명세 |
+
+# 제2장 기술 요구사항
+
+모든 문서는 임시 처리 후 즉시 파기(Zero-Retention)되어야 하며, 응답 메타데이터에는 SHA-256 원문 해시, 파서 버전, 페이지 수 및 지연시간(ms)만 기록한다.
+
+---
+
+[^1]: 공공데이터의 제공 및 이용 활성화에 관한 법률 제3조 및 행정효율과 협업 촉진에 관한 규정 준용
+```
+
+**Structured JSON & RAG Chunk Provenance (`--rag`):**
+
+```json
+{
+  "schema_version": "1.0.0",
+  "status": "ok",
+  "chargeable": true,
+  "pricing_events": {
+    "chargeable": true,
+    "document_parsed": 1,
+    "extra_pages": 0,
+    "estimated_usd": 0.02,
+    "billing_reason": "SUCCESSFUL_EXTRACTION"
+  },
+  "source_file_hash": "f681424d88711b4e8010343e900a09a8997c95a7bdc060a10d1bab89b2b74a44",
+  "format": "hwpx",
+  "page_count": 2,
+  "elapsed_ms": 2,
+  "parser": "hangulparse-native-hwpx@1.0.0",
+  "retention_policy": "ZERO_RETENTION_IN_MEMORY_ONLY",
+  "tables": [
+    {
+      "tableId": "tbl-1",
+      "rowCount": 4,
+      "colCount": 4,
+      "hasMergedCells": true,
+      "cells": [
+        { "row": 0, "col": 1, "rowSpan": 1, "colSpan": 2, "text": "예산 배정 (국비/지방비)" },
+        { "row": 1, "col": 0, "rowSpan": 2, "colSpan": 1, "text": "1단계\n파서 구축" }
+      ]
+    }
+  ],
+  "chunks": [
+    {
+      "chunkId": "1f019bcaf7c0bc95",
+      "chunkIndex": 0,
+      "totalChunks": 1,
+      "headingPath": ["제1장 사업 개요"],
+      "pageStart": 1,
+      "pageEnd": 2,
+      "blockTypes": ["heading", "paragraph", "table"],
+      "tableIds": ["tbl-1"],
+      "estimatedTokens": 261
+    }
+  ]
+}
+```
+
+---
+
+## Reproducible 24-Document Benchmark
+
+Reproduce locally with zero dependencies (`Node >= 20`):
+
+```bash
+npm test
+npm run benchmark:generate
+npm run benchmark
+```
+
+| Metric | Measured Result |
+|---|---|
+| **Total Fixtures Passed** | **24 / 24 (100%)** (12 `.hwpx`, 10 `.hwp` 5.0, 2 negative safety cases) |
+| **Keyword & Numeric Recall** | **100%** |
+| **Merged-Cell Table (`colSpan`/`rowSpan`) Preservation** | **100%** |
+| **Fail-Closed `$0` Billing (Encrypted / Corrupt)** | **100%** (`ENCRYPTED_DOCUMENT` & `UNSUPPORTED_FORMAT`) |
+| **Native Extraction Latency** | **1 ms median / 2 ms p95** (includes 55-page report & 30-row table split) |
+
+Full per-document report: [`benchmarks/RESULTS.md`](./benchmarks/RESULTS.md).
+
+---
+
+## Usage
+
+### 1. CLI
+
+```bash
+# Test built-in Korean public documents ($0)
+node src/cli.mjs sample gov-rfp-hwpx --rag
+node src/cli.mjs sample budget-table-hwp5 --markdown
+node src/cli.mjs sample statute-notice-hwpx --markdown
+
+# Extract local .hwp / .hwpx file
+node src/cli.mjs extract ./proposal.hwpx
+node src/cli.mjs rag ./budget-2026.hwp --max-chars 1200
+
+# Inspect output schema & pricing
+node src/cli.mjs schema
+```
+
+### 2. Node.js Library
+
+```js
+import { extractDocument, extractForRag } from './src/extractor.mjs';
+
+const doc = await extractDocument({ filePath: './notice.hwpx' });
+const rag = await extractForRag({ url: 'https://example.org/public-rfp.hwp', maxChunkChars: 1200 });
+```
+
+### 3. Remote MCP Server & REST API (Apify Standby Compatible)
+
+```bash
+npm run serve
+# Listening on http://0.0.0.0:8787
+```
+
+**Endpoints:**
+- `GET /health` — Health & Apify Standby readiness probe
+- `GET /v1/schema` — Full JSON output schema & pricing contract
+- `POST /v1/extract_document` — `{ url | base64 | sampleId }` → Markdown + tables + heading tree
+- `POST /v1/extract_for_rag` — `{ url | base64 | sampleId, maxChunkChars?, overlapChars? }` → RAG provenance chunks
+- `POST /mcp` — MCP JSON-RPC 2.0 Streamable HTTP (`extract_hwp`, `extract_document`, `extract_for_rag`, `get_schema`)
+
+### 4. Apify Store Actor (Batch + Standby MCP · Pay-Per-Event)
+
+- `.actor/actor.json` enables `usesStandbyMode: true` (`webServerMcpPath: "/mcp"`).
+- `.actor/pay_per_event.json` defines transparent Pay-Per-Event charges:
+  - `document-parsed`: **$0.02** per successfully parsed document (up to 50 pages)
+  - `extra-page`: **$0.001** per page beyond 50 pages
+  - Failed, encrypted, corrupt, or built-in sample documents: **$0.00**
+
+---
+
+## Security & Privacy Guarantees
+
+- **Zero-Retention**: Documents are processed in memory and never persisted to disk or databases. Optional LibreOffice fallback writes only to a randomized ephemeral `/tmp` directory destroyed unconditionally in `finally`.
+- **SSRF Protection**: Remote URL fetching blocks loopback, private RFC1918/RFC4193 ranges, link-local cloud metadata IPs (`169.254.169.254`), and non-HTTP(S) schemes.
+- **Remote File Isolation**: HTTP & MCP servers enforce `allowLocalFile: false` so remote callers cannot access local filesystem paths.
+
+---
+
+## License
+
+MIT License (see [`LICENSE`](./LICENSE) and [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md)).

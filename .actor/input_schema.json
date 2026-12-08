@@ -1,0 +1,72 @@
+{
+  "title": "HangulParse Input",
+  "description": "Provide a single HWP/HWPX document via URL or Base64, a batch array of documents, or test immediately at $0 using a built-in Korean public document sample.",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "sampleId": {
+      "title": "Free Built-In Korean Sample ($0)",
+      "type": "string",
+      "description": "Run immediately with a real Korean public document sample at $0 cost (ignored if url/base64/documents is provided).",
+      "enum": ["gov-rfp-hwpx", "budget-table-hwp5", "statute-notice-hwpx"],
+      "default": "gov-rfp-hwpx",
+      "editor": "select"
+    },
+    "url": {
+      "title": "Document URL (.hwp / .hwpx)",
+      "type": "string",
+      "description": "Public HTTPS URL of a Korean .hwp or .hwpx document to extract.",
+      "editor": "textfield"
+    },
+    "base64": {
+      "title": "Document Base64 Payload",
+      "type": "string",
+      "description": "Base64-encoded binary content of a .hwp or .hwpx file (up to 50MB). Processed in-memory only and never stored.",
+      "editor": "textarea"
+    },
+    "documents": {
+      "title": "Batch Documents Array",
+      "type": "array",
+      "description": "Optional array of { url?, base64?, sampleId? } objects for multi-document batch extraction.",
+      "editor": "json"
+    },
+    "mode": {
+      "title": "Extraction Mode",
+      "type": "string",
+      "description": "Choose 'extract_document' for Markdown + tables + heading tree, or 'extract_for_rag' to also emit table-safe provenance chunks.",
+      "enum": ["extract_for_rag", "extract_document"],
+      "default": "extract_for_rag",
+      "editor": "select"
+    },
+    "maxChunkChars": {
+      "title": "Max RAG Chunk Size (chars)",
+      "type": "integer",
+      "description": "Maximum character length per RAG chunk (tables are never split mid-row and repeat headers on overflow).",
+      "default": 1200,
+      "minimum": 300,
+      "maximum": 16000
+    },
+    "overlapChars": {
+      "title": "RAG Chunk Overlap (chars)",
+      "type": "integer",
+      "description": "Trailing character overlap carried across consecutive paragraph chunks.",
+      "default": 150,
+      "minimum": 0,
+      "maximum": 4000
+    },
+    "includeHeadingBreadcrumb": {
+      "title": "Prepend Heading Path Breadcrumb to Chunks",
+      "type": "boolean",
+      "description": "Prepend [Chapter > Section] breadcrumb to each RAG chunk for stronger retrieval accuracy.",
+      "default": true
+    },
+    "engine": {
+      "title": "Parser Engine",
+      "type": "string",
+      "description": "'auto' uses ultra-fast native HWPX/HWP5 parser with automatic LibreOffice+H2Orestart fallback for legacy HWP 3.0/Office.",
+      "enum": ["auto", "native", "libreoffice"],
+      "default": "auto",
+      "editor": "select"
+    }
+  }
+}

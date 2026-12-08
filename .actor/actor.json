@@ -1,0 +1,15 @@
+{
+  "actorSpecification": 1,
+  "name": "hangulparse-korean-hwp-rag-extractor",
+  "title": "HangulParse — Korean HWP / HWPX to RAG Markdown & Tables API + MCP",
+  "description": "Deterministic Korean HWP (5.0 binary) and HWPX (KS X 6101) parser producing clean Markdown, merged-cell table JSON (colSpan/rowSpan), heading trees, and provenance-tagged RAG chunks. Zero-retention privacy. $0 charged on failed parses or free built-in samples.",
+  "version": "1.0",
+  "meta": {
+    "templateId": "hangulparse-node-mcp"
+  },
+  "usesStandbyMode": true,
+  "webServerMcpPath": "/mcp",
+  "input": "./input_schema.json",
+  "output": "./output_schema.json",
+  "dockerfile": "../Dockerfile"
+}

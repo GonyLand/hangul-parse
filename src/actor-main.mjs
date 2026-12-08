@@ -1,0 +1,109 @@
+// @summary: Apify Pay-Per-Event Actor entrypoint supporting both Batch Run and Standby MCP/HTTP Server modes | last-verified: 2026-12-08
+import { pathToFileURL } from 'node:url';
+import { extractDocument, extractForRag } from './extractor.mjs';
+import { startServer } from './mcp-server.mjs';
+
+/**
+ * Load Apify SDK dynamically when running inside Apify Cloud (or when installed),
+ * falling back cleanly to a local dry-run harness so tests run with zero external deps.
+ */
+async function loadApifyActorSdk() {
+  try {
+    const mod = await import('apify');
+    return mod.Actor || mod.default?.Actor || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function chargePpeResult(Actor, result) {
+  if (!Actor || typeof Actor.charge !== 'function') return { charged: false, reason: 'NO_APIFY_SDK' };
+  if (!result || result.status !== 'ok' || !result.chargeable) {
+    return { charged: false, reason: result?.pricing_events?.billing_reason || 'NON_CHARGEABLE' };
+  }
+  const events = result.pricing_events || {};
+  if (events.document_parsed > 0) {
+    await Actor.charge({ eventName: 'document-parsed', count: events.document_parsed });
+  }
+  if (events.extra_pages > 0) {
+    await Actor.charge({ eventName: 'extra-page', count: events.extra_pages });
+  }
+  return { charged: true, document_parsed: events.document_parsed, extra_pages: events.extra_pages };
+}
+
+export async function runActorMain() {
+  const Actor = await loadApifyActorSdk();
+  if (Actor) {
+    await Actor.init();
+  }
+
+  const isStandby = process.env.APIFY_META_ORIGIN === 'STANDBY' || process.env.HANGULPARSE_MODE === 'standby';
+
+  if (isStandby) {
+    const port = Number(process.env.APIFY_CONTAINER_PORT || process.env.ACTOR_WEB_SERVER_PORT || 8787);
+    await startServer({
+      port,
+      onCharge: async (result) => {
+        await chargePpeResult(Actor, result);
+      },
+    });
+    console.log(JSON.stringify({ event: 'hangulparse_standby_ready', port }));
+    return;
+  }
+
+  try {
+    const input = Actor ? (await Actor.getInput()) || {} : { sampleId: 'gov-rfp-hwpx', includeChunks: true };
+    const mode = input.mode === 'extract_for_rag' ? 'extract_for_rag' : 'extract_document';
+    const includeChunks = mode === 'extract_for_rag' ? true : Boolean(input.includeChunks);
+
+    const items = [];
+    if (Array.isArray(input.documents) && input.documents.length > 0) {
+      for (const doc of input.documents) {
+        items.push({
+          url: doc.url,
+          base64: doc.base64,
+          sampleId: doc.sampleId,
+        });
+      }
+    } else if (input.url || input.base64 || input.sampleId) {
+      items.push({ url: input.url, base64: input.base64, sampleId: input.sampleId });
+    } else {
+      // Zero-friction default: run built-in Korean RFP sample at $0
+      items.push({ sampleId: 'gov-rfp-hwpx' });
+    }
+
+    const results = [];
+    for (const item of items) {
+      const req = {
+        ...item,
+        engine: input.engine || 'auto',
+        includeChunks,
+        maxChunkChars: input.maxChunkChars ?? 1200,
+        overlapChars: input.overlapChars ?? 150,
+        includeHeadingBreadcrumb: input.includeHeadingBreadcrumb !== false,
+        allowLocalFile: false,
+      };
+      const res = mode === 'extract_for_rag' ? await extractForRag(req) : await extractDocument(req);
+      await chargePpeResult(Actor, res);
+      results.push(res);
+      if (Actor) {
+        await Actor.pushData(res);
+      }
+    }
+
+    if (!Actor) {
+      console.log(JSON.stringify({ mode, count: results.length, chargeableCount: results.filter((r) => r.chargeable).length, results }, null, 2));
+    }
+  } finally {
+    if (Actor) {
+      await Actor.exit();
+    }
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  runActorMain().catch((err) => {
+    console.error(err?.message || String(err));
+    process.exit(1);
+  });
+}

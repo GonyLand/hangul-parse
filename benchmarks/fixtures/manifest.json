@@ -1,0 +1,385 @@
+{
+  "generatedAt": "2026-12-08T11:22:12.302Z",
+  "count": 24,
+  "fixtures": [
+    {
+      "fileName": "01-gov-rfp.hwpx",
+      "format": "hwpx",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 1,
+      "expectedKeywords": [
+        "2026 공공 AI 문서지능화 제안요청서(RFP)",
+        "디지털행정혁신단",
+        "문서구조화 엔진",
+        "360 백만원",
+        "KPI & SLA"
+      ],
+      "bytes": 3133
+    },
+    {
+      "fileName": "02-bid-notice.hwpx",
+      "format": "hwpx",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 1,
+      "expectedKeywords": [
+        "지방도로 스마트 신호제어 시스템 입찰공고",
+        "교통시설과",
+        "교차로 제어기",
+        "840 백만원",
+        "KPI & SLA"
+      ],
+      "bytes": 3124
+    },
+    {
+      "fileName": "03-statute-amend.hwpx",
+      "format": "hwpx",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 1,
+      "expectedKeywords": [
+        "전자문서 유통표준 고시 일부개정안 입법예고",
+        "표준정책과",
+        "개방형 포맷 전환",
+        "120 백만원",
+        "KPI & SLA"
+      ],
+      "bytes": 3109
+    },
+    {
+      "fileName": "04-env-impact.hwpx",
+      "format": "hwpx",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 1,
+      "expectedKeywords": [
+        "친수구역 생태하천 복원 환경영향평가 요약서",
+        "환경보전과",
+        "수질 자동측정망",
+        "510 백만원",
+        "KPI & SLA"
+      ],
+      "bytes": 3133
+    },
+    {
+      "fileName": "05-council-minutes.hwpx",
+      "format": "hwpx",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 1,
+      "expectedKeywords": [
+        "제312회 광역시의회 예산결산특별위원회 회의록 요약",
+        "의회사무처",
+        "기금 운용심사",
+        "295 백만원",
+        "KPI & SLA"
+      ],
+      "bytes": 3139
+    },
+    {
+      "fileName": "06-welfare-grant.hwpx",
+      "format": "hwpx",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 1,
+      "expectedKeywords": [
+        "2026 취약계층 에너지바우처 지원사업 시행지침",
+        "복지정책국",
+        "동절기 난방지원",
+        "1,420 백만원",
+        "KPI & SLA"
+      ],
+      "bytes": 3134
+    },
+    {
+      "fileName": "07-edu-curriculum.hwpx",
+      "format": "hwpx",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 1,
+      "expectedKeywords": [
+        "초중등 인공지능 기초소양 교육과정 운영계획",
+        "교육과정과",
+        "실습교재 보급",
+        "630 백만원",
+        "KPI & SLA"
+      ],
+      "bytes": 3106
+    },
+    {
+      "fileName": "08-med-safety.hwpx",
+      "format": "hwpx",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 1,
+      "expectedKeywords": [
+        "의료기기 소프트웨어 사이버보안 허가심사 가이드라인",
+        "의료기기심사부",
+        "취약점 검증체계",
+        "480 백만원",
+        "KPI & SLA"
+      ],
+      "bytes": 3151
+    },
+    {
+      "fileName": "09-agri-subsidy.hwpx",
+      "format": "hwpx",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 1,
+      "expectedKeywords": [
+        "스마트팜 청년농업인 임대형 단지 모집공고",
+        "농촌혁신과",
+        "온실 복합환경제어",
+        "920 백만원",
+        "KPI & SLA"
+      ],
+      "bytes": 3150
+    },
+    {
+      "fileName": "10-cyber-audit.hwpx",
+      "format": "hwpx",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 1,
+      "expectedKeywords": [
+        "공공기관 클라우드 보안인증(CSAP) 이행점검표",
+        "정보보호담당관",
+        "접근통제 및 암호화",
+        "215 백만원",
+        "KPI & SLA"
+      ],
+      "bytes": 3148
+    },
+    {
+      "fileName": "01-gov-rfp.hwp",
+      "format": "hwp",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 0,
+      "expectedKeywords": [
+        "2026 공공 AI 문서지능화 제안요청서(RFP)",
+        "디지털행정혁신단",
+        "문서구조화 엔진",
+        "360"
+      ],
+      "bytes": 4096
+    },
+    {
+      "fileName": "02-bid-notice.hwp",
+      "format": "hwp",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 0,
+      "expectedKeywords": [
+        "지방도로 스마트 신호제어 시스템 입찰공고",
+        "교통시설과",
+        "교차로 제어기",
+        "840"
+      ],
+      "bytes": 4096
+    },
+    {
+      "fileName": "03-statute-amend.hwp",
+      "format": "hwp",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 0,
+      "expectedKeywords": [
+        "전자문서 유통표준 고시 일부개정안 입법예고",
+        "표준정책과",
+        "개방형 포맷 전환",
+        "120"
+      ],
+      "bytes": 4096
+    },
+    {
+      "fileName": "04-env-impact.hwp",
+      "format": "hwp",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 0,
+      "expectedKeywords": [
+        "친수구역 생태하천 복원 환경영향평가 요약서",
+        "환경보전과",
+        "수질 자동측정망",
+        "510"
+      ],
+      "bytes": 4096
+    },
+    {
+      "fileName": "05-council-minutes.hwp",
+      "format": "hwp",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 0,
+      "expectedKeywords": [
+        "제312회 광역시의회 예산결산특별위원회 회의록 요약",
+        "의회사무처",
+        "기금 운용심사",
+        "295"
+      ],
+      "bytes": 4096
+    },
+    {
+      "fileName": "06-welfare-grant.hwp",
+      "format": "hwp",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 0,
+      "expectedKeywords": [
+        "2026 취약계층 에너지바우처 지원사업 시행지침",
+        "복지정책국",
+        "동절기 난방지원",
+        "1,420"
+      ],
+      "bytes": 4096
+    },
+    {
+      "fileName": "07-edu-curriculum.hwp",
+      "format": "hwp",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 0,
+      "expectedKeywords": [
+        "초중등 인공지능 기초소양 교육과정 운영계획",
+        "교육과정과",
+        "실습교재 보급",
+        "630"
+      ],
+      "bytes": 4096
+    },
+    {
+      "fileName": "08-med-safety.hwp",
+      "format": "hwp",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 0,
+      "expectedKeywords": [
+        "의료기기 소프트웨어 사이버보안 허가심사 가이드라인",
+        "의료기기심사부",
+        "취약점 검증체계",
+        "480"
+      ],
+      "bytes": 4096
+    },
+    {
+      "fileName": "09-agri-subsidy.hwp",
+      "format": "hwp",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 0,
+      "expectedKeywords": [
+        "스마트팜 청년농업인 임대형 단지 모집공고",
+        "농촌혁신과",
+        "온실 복합환경제어",
+        "920"
+      ],
+      "bytes": 4096
+    },
+    {
+      "fileName": "10-cyber-audit.hwp",
+      "format": "hwp",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 1,
+      "expectedFootnotes": 0,
+      "expectedKeywords": [
+        "공공기관 클라우드 보안인증(CSAP) 이행점검표",
+        "정보보호담당관",
+        "접근통제 및 암호화",
+        "215"
+      ],
+      "bytes": 4096
+    },
+    {
+      "fileName": "11-large-55p-report.hwpx",
+      "format": "hwpx",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedMinPages": 55,
+      "expectedExtraPages": 5,
+      "expectedTables": 0,
+      "expectedMergedTables": 0,
+      "expectedFootnotes": 0,
+      "expectedKeywords": [
+        "55페이지 대규모 공공통계 연차보고서",
+        "제55절 지역별 행정통계 분석"
+      ],
+      "bytes": 3063
+    },
+    {
+      "fileName": "12-large-table-split.hwpx",
+      "format": "hwpx",
+      "expectedStatus": "ok",
+      "expectedChargeable": true,
+      "expectedTables": 1,
+      "expectedMergedTables": 0,
+      "expectedFootnotes": 0,
+      "expectedKeywords": [
+        "광역행정기관-1",
+        "광역행정기관-30",
+        "정합성 검증 완료 항목 #30"
+      ],
+      "bytes": 2791
+    },
+    {
+      "fileName": "13-negative-encrypted.hwp",
+      "format": "hwp",
+      "expectedStatus": "error",
+      "expectedErrorCode": "ENCRYPTED_DOCUMENT",
+      "expectedChargeable": false,
+      "expectedKeywords": [],
+      "bytes": 4096
+    },
+    {
+      "fileName": "14-negative-corrupt.hwp",
+      "format": "unknown",
+      "expectedStatus": "error",
+      "expectedErrorCode": "UNSUPPORTED_FORMAT",
+      "expectedChargeable": false,
+      "expectedKeywords": [],
+      "bytes": 48
+    }
+  ]
+}
