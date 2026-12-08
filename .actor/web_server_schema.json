@@ -1,0 +1,79 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "HangulParse Korean HWP/HWPX Document Intelligence API",
+    "version": "1.0.0",
+    "description": "Deterministic Korean HWP (5.0) & HWPX (KS X 6101) to Markdown, merged-cell tables JSON, and RAG chunks API + Remote MCP Server. Zero-retention privacy."
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Health & Standby readiness probe",
+        "responses": { "200": { "description": "Healthy" } }
+      }
+    },
+    "/v1/schema": {
+      "get": {
+        "summary": "Get deterministic output schema, PPE pricing, and built-in free sample IDs",
+        "responses": { "200": { "description": "Schema JSON" } }
+      }
+    },
+    "/v1/extract_document": {
+      "post": {
+        "summary": "Extract HWP/HWPX document into Markdown, heading tree, merged-cell tables JSON, and metadata",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": { "type": "string" },
+                  "base64": { "type": "string" },
+                  "sampleId": { "type": "string", "enum": ["gov-rfp-hwpx", "budget-table-hwp5", "statute-notice-hwpx"] },
+                  "includeChunks": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Extraction succeeded" },
+          "422": { "description": "Document unreadable or encrypted ($0 non-chargeable)" }
+        }
+      }
+    },
+    "/v1/extract_for_rag": {
+      "post": {
+        "summary": "Extract HWP/HWPX document into table-safe provenance-tagged RAG chunks",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": { "type": "string" },
+                  "base64": { "type": "string" },
+                  "sampleId": { "type": "string", "enum": ["gov-rfp-hwpx", "budget-table-hwp5", "statute-notice-hwpx"] },
+                  "maxChunkChars": { "type": "integer", "default": 1200 },
+                  "overlapChars": { "type": "integer", "default": 150 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "RAG chunks extracted" },
+          "422": { "description": "Document unreadable or encrypted ($0 non-chargeable)" }
+        }
+      }
+    },
+    "/mcp": {
+      "post": {
+        "summary": "MCP JSON-RPC 2.0 Streamable HTTP endpoint (extract_hwp, extract_document, extract_for_rag, get_schema)",
+        "responses": { "200": { "description": "JSON-RPC 2.0 response" } }
+      }
+    }
+  }
+}
