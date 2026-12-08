@@ -3,3 +3,6 @@ node_modules/
 *.log
 apify_storage/
 storage/
+
+__pycache__/
+*.pyc
