@@ -1,0 +1,32 @@
+name: Glama isolated smoke test
+on:
+  pull_request:
+    paths:
+      - 'Dockerfile.glama'
+      - 'glama/**'
+      - 'src/**'
+      - 'tests/**'
+      - 'package.json'
+      - '.github/workflows/glama-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Original parser tests
+        run: npm test
+      - name: Native MCP stdio
+        run: node glama/verify.mjs node glama/stdio.mjs
+      - name: Build standalone image
+        run: docker build -f Dockerfile.glama -t hangulparse-glama:ci .
+      - name: Test container without external network
+        run: node glama/verify.mjs docker run --rm -i --network none hangulparse-glama:ci
