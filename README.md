@@ -113,7 +113,7 @@ npm run benchmark
 | **Total Fixtures Passed** | **24 / 24 (100%)** (12 `.hwpx`, 10 `.hwp` 5.0, 2 negative safety cases) |
 | **Keyword & Numeric Recall** | **100%** |
 | **Merged-Cell Table (`colSpan`/`rowSpan`) Preservation** | **100%** |
-| **Fail-Closed `$0` Billing (Encrypted / Corrupt)** | **100%** (`ENCRYPTED_DOCUMENT` & `UNSUPPORTED_FORMAT`) |
+| **No document event on encrypted or corrupt inputs** | **100%** (`ENCRYPTED_DOCUMENT` & `UNSUPPORTED_FORMAT`); platform charges may apply |
 | **Native Extraction Latency** | **1 ms median / 2 ms p95** (includes 55-page report & 30-row table split) |
 
 Full per-document report: [`benchmarks/RESULTS.md`](./benchmarks/RESULTS.md).
