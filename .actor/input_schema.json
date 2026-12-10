@@ -1,13 +1,13 @@
 {
   "title": "HangulParse Input",
-  "description": "Provide a single HWP/HWPX document via URL or Base64, a batch array of documents, or test immediately at $0 using a built-in Korean public document sample.",
+  "description": "Provide Base64 or a batch of documents, or try a built-in sample. Document events are free for samples; Apify start or usage charges may apply. URL input is temporarily disabled.",
   "type": "object",
   "schemaVersion": 1,
   "properties": {
     "sampleId": {
-      "title": "Free Built-In Korean Sample ($0)",
+      "title": "Built-In Korean Sample (no document event)",
       "type": "string",
-      "description": "Run immediately with a real Korean public document sample at $0 cost (ignored if url/base64/documents is provided).",
+      "description": "Sample parsing does not incur a document event; Apify start or usage charges may apply. Ignored if url/base64/documents is provided.",
       "enum": ["gov-rfp-hwpx", "budget-table-hwp5", "statute-notice-hwpx"],
       "default": "gov-rfp-hwpx",
       "editor": "select"

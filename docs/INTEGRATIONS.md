@@ -33,7 +33,7 @@ Copy [`examples/claude-desktop-config.json`](../examples/claude-desktop-config.j
 }
 ```
 
-Restart Claude Desktop and test at `$0`:
+Restart Claude Desktop and test with no document event; platform start or usage charges may apply:
 > "Use HangulParse `extract_hwp` with `sampleId: "gov-rfp-hwpx"` and summarize the budget table."
 
 ---
@@ -59,7 +59,7 @@ Available MCP tools:
 - `extract_hwp` — Extract `.hwp` / `.hwpx` into Markdown, heading tree, merged-cell tables JSON
 - `extract_document` — Full structured extraction with footnotes & SHA-256 provenance
 - `extract_for_rag` — Table-safe, provenance-tagged RAG chunks (`chunkId`, `headingPath`, `pageStart`/`pageEnd`, `tableIds`)
-- `get_schema` — Output JSON schema, Pay-Per-Event pricing rules, and free sample IDs
+- `get_schema` — Output JSON schema, document event pricing rules, and sample IDs
 
 ---
 
@@ -68,7 +68,7 @@ Available MCP tools:
 Import [`examples/n8n-hangulparse-workflow.json`](../examples/n8n-hangulparse-workflow.json) directly into n8n (**Workflows → Import from File**):
 
 1. Set the environment variable `APIFY_API_TOKEN` in n8n (or replace the `Authorization` header with your Apify token).
-2. Click **Execute Workflow** — runs the built-in `gov-rfp-hwpx` sample at `$0` and splits RAG chunks ready for Pinecone, Qdrant, pgvector, or OpenAI Embeddings.
+2. Click **Execute Workflow** — runs the built-in `gov-rfp-hwpx` sample without a document event and splits RAG chunks ready for Pinecone, Qdrant, pgvector, or OpenAI Embeddings. Platform start or usage charges may apply.
 3. For `.hwp`/`.hwpx` files, replace `"sampleId"` with `"base64": "..."`. URL input is temporarily disabled. Apify storage retention policies may apply.
 
 ---
@@ -106,7 +106,7 @@ local_loader = HangulParseLoader(
 curl -sS https://kordata-labs--hangul-parse.apify.actor/health \
   -H "Authorization: Bearer $APIFY_API_TOKEN"
 
-# 2. Extract built-in Korean RFP sample into RAG chunks ($0)
+# 2. Extract a built-in sample (no document event; platform charges may apply)
 curl -sS -X POST https://kordata-labs--hangul-parse.apify.actor/v1/extract_for_rag \
   -H "Authorization: Bearer $APIFY_API_TOKEN" \
   -H "Content-Type: application/json" \

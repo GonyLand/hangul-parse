@@ -1,7 +1,7 @@
 {
   "document-parsed": {
     "eventTitle": "Document Successfully Parsed (up to 50 pages)",
-    "eventDescription": "Charged once per successfully parsed HWP/HWPX document (up to 50 pages). Failed, encrypted, corrupt, or built-in sample documents are always $0.",
+    "eventDescription": "Charged once per successfully parsed HWP/HWPX document (up to 50 pages). Failed or sample documents incur no document event; platform charges may apply.",
     "eventPriceUsd": 0.02
   },
   "extra-page": {

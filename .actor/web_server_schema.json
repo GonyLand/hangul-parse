@@ -14,7 +14,7 @@
     },
     "/v1/schema": {
       "get": {
-        "summary": "Get deterministic output schema, PPE pricing, and built-in free sample IDs",
+        "summary": "Get output schema, document event pricing, and built-in sample IDs",
         "responses": { "200": { "description": "Schema JSON" } }
       }
     },
@@ -39,7 +39,7 @@
         },
         "responses": {
           "200": { "description": "Extraction succeeded" },
-          "422": { "description": "Document unreadable or encrypted ($0 non-chargeable)" }
+          "422": { "description": "Document unreadable or encrypted (no document event; platform charges may apply)" }
         }
       }
     },
@@ -65,7 +65,7 @@
         },
         "responses": {
           "200": { "description": "RAG chunks extracted" },
-          "422": { "description": "Document unreadable or encrypted ($0 non-chargeable)" }
+          "422": { "description": "Document unreadable or encrypted (no document event; platform charges may apply)" }
         }
       }
     },
