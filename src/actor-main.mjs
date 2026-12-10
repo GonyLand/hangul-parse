@@ -16,23 +16,18 @@ async function loadApifyActorSdk() {
   }
 }
 
-export async function chargePpeResult(Actor, result, { requestId, idempotencyKey, requireRequestId = false } = {}) {
+export async function chargePpeResult(Actor, result) {
   if (!result || result.status !== 'ok' || !result.chargeable) {
     return { charged: false, reason: result?.pricing_events?.billing_reason || 'NON_CHARGEABLE' };
   }
-  if (!Actor || typeof Actor.charge !== 'function') throw new Error('BILLING_UNAVAILABLE');
-  if (requireRequestId && (typeof requestId !== 'string' || !requestId)) throw new Error('BILLING_REQUEST_ID_REQUIRED');
-  const pricing = Actor.getChargingManager?.().getPricingInfo();
-  if (!pricing?.isPayPerEvent || !Object.hasOwn(pricing.perEventPrices ?? {}, 'document-parsed')) throw new Error('BILLING_EVENT_UNAVAILABLE');
-  // One atomic event: page counts are estimates and two separate charges can leave
-  // a customer partially charged without receiving a result.
-  const charge = await Actor.charge({ eventName: 'document-parsed', count: 1, ...(requestId ? { requestId } : {}), ...((idempotencyKey || requestId) ? { idempotencyKey: idempotencyKey || `document-${requestId}` } : {}) });
-  if (charge?.chargedCount !== 1) throw new Error('BILLING_NOT_CONFIRMED');
-  return { charged: true, document_parsed: 1, extra_pages: 0 };
+  // A charge and result publication cannot be committed atomically; Apify's
+  // idempotency window expires after three minutes. Never charge until recovery
+  // and budget enforcement are safe across restarts and ambiguous failures.
+  throw new Error('BILLING_TEMPORARILY_DISABLED');
 }
 
-export async function runActorMain() {
-  const Actor = await loadApifyActorSdk();
+export async function runActorMain({ actor } = {}) {
+  const Actor = actor === undefined ? await loadApifyActorSdk() : actor;
   if (!Actor && /^(1|true)$/i.test(process.env.APIFY_IS_AT_HOME || '')) throw new Error('APIFY_SDK_REQUIRED');
   if (Actor) {
     await Actor.init();
@@ -57,6 +52,7 @@ export async function runActorMain() {
     return;
   }
 
+  let failed = false;
   try {
     const input = Actor ? (await Actor.getInput()) || {} : { sampleId: 'gov-rfp-hwpx', includeChunks: true };
     const mode = input.mode === 'extract_for_rag' ? 'extract_for_rag' : 'extract_document';
@@ -102,9 +98,12 @@ export async function runActorMain() {
     if (!Actor) {
       console.log(JSON.stringify({ mode, count: results.length, chargeableCount: results.filter((r) => r.chargeable).length, results }, null, 2));
     }
+  } catch (err) {
+    failed = true;
+    throw err;
   } finally {
     if (Actor) {
-      await Actor.exit();
+      await Actor.exit({ exitCode: failed ? 1 : 0 });
     }
   }
 }

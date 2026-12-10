@@ -1,6 +1,6 @@
 # HangulParse — Korean HWP / HWPX to RAG Markdown, Tables & Provenance JSON
 
-> This version temporarily disables document URL fetching; send base64 instead. Apify Actor runs store input and output in platform storage; consult Apify's retention settings before submitting sensitive documents. Page counts are estimates and no extra-page event is charged. Requests can incur platform start or usage charges as shown by Apify. Hosted deployment and actual billing require independent verification.
+> This source version temporarily disables paid Apify document results while billing recovery and spending limits are investigated. Built-in samples remain available; the standalone local server is unaffected. Document URL fetching is disabled. Apify Actor runs store input and output in platform storage; consult Apify's retention settings before submitting sensitive documents. Requests can incur platform start or usage charges. The hosted deployment may run a different version.
 
 **Deterministic Korean public-document parser for AI agents, RAG pipelines, MCP clients, and Apify Pay-Per-Event automation.**
 
@@ -11,7 +11,7 @@
 - **Table-Safe RAG Chunks with Provenance**: Splits documents into chunks carrying deterministic `chunkId`, `headingPath` breadcrumb, `pageStart`/`pageEnd`, `tableIds`, and Korean-aware token estimates. Large tables repeat column headers across split chunks — never broken mid-row.
 - **Optional LibreOffice + H2Orestart v0.8.0 Container Fallback**: Included in `Dockerfile` (MPL-2.0 + Nanum OFL-1.1 fonts) for legacy HWP 3.0 and Office formats.
 - **Privacy**: Parsing uses memory and fallback uses temporary files. Apify Actor inputs and dataset outputs may persist in platform storage.
-- **Pay-Per-Event**: A successful document triggers one `$0.02` document event; the estimated page count does not trigger additional page events. Samples and failed parses do not trigger document events. Apify may charge separately for platform usage or starts.
+- **Pay-Per-Event**: Paid document results are temporarily disabled in this source version; samples and failed parses do not trigger document events. Apify may charge separately for platform usage or starts.
 
 ---
 
