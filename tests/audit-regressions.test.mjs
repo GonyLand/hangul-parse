@@ -31,8 +31,15 @@ test('hosted REST and MCP fail before charging or returning paid results', async
   try {
     for (const [path, body] of [['/v1/extract_document', { base64 }], ['/v1/extract_for_rag', { base64 }], ...['extract_hwp', 'extract_document', 'extract_for_rag'].map(name => ['/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { base64 } } }])]) {
       const response = await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-actor-request-id': 'same-request' }, body: JSON.stringify(body) });
-      assert.equal(response.status, 500);
-      assert.equal((await response.json()).error, 'BILLING_TEMPORARILY_DISABLED');
+      const payload = await response.json();
+      if (path === '/mcp') {
+        assert.equal(response.status, 200);
+        assert.equal(payload.jsonrpc, '2.0');
+        assert.equal(payload.error.message, 'BILLING_TEMPORARILY_DISABLED');
+      } else {
+        assert.equal(response.status, 500);
+        assert.equal(payload.error, 'BILLING_TEMPORARILY_DISABLED');
+      }
     }
     assert.equal(charges, 0);
   } finally { await new Promise(resolve => server.close(resolve)); }

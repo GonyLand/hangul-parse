@@ -176,10 +176,7 @@ npm run serve
 ### 4. Apify Store Actor (Batch + Standby MCP · Pay-Per-Event)
 
 - `.actor/actor.json` enables `usesStandbyMode: true` (`webServerMcpPath: "/mcp"`).
-- `.actor/pay_per_event.json` defines transparent Pay-Per-Event charges:
-  - `document-parsed`: **$0.02** per successfully parsed document (up to 50 pages)
-  - `extra-page`: not charged while page counts are estimates.
-  - Failed, encrypted, corrupt, or built-in sample documents: **$0.00**
+- `.actor/pay_per_event.json` records proposed event prices, but this source version does not charge or return paid document results. Failed and built-in sample documents do not trigger document events.
 
 ---
 

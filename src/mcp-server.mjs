@@ -156,7 +156,12 @@ async function handleMcpRpc(rpcReq, { onCharge, requestId }) {
       };
       const result = toolName === 'extract_for_rag' ? await extractForRag(safeInput) : await extractDocument(safeInput);
       if (result.chargeable && typeof onCharge === 'function') {
-        await onCharge(result, requestId);
+        try {
+          await onCharge(result, requestId);
+        } catch (err) {
+          if (err?.message !== 'BILLING_TEMPORARILY_DISABLED') throw err;
+          return { jsonrpc: '2.0', id, error: { code: -32000, message: 'BILLING_TEMPORARILY_DISABLED' } };
+        }
       }
       return {
         jsonrpc: '2.0',
