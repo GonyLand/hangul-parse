@@ -5,7 +5,7 @@ Connect your AI agent, IDE, workflow automation, or RAG pipeline to **HangulPars
 - **Apify Store Listing**: https://apify.com/kordata-labs/hangul-parse
 - **Hosted REST Base URL**: `https://kordata-labs--hangul-parse.apify.actor`
 - **Hosted Remote MCP URL**: `https://kordata-labs--hangul-parse.apify.actor/mcp` (Streamable HTTP, JSON-RPC 2.0)
-- **Pricing**: `$0` for built-in Korean public samples (`gov-rfp-hwpx`, `budget-table-hwp5`, `statute-notice-hwpx`) & failed/encrypted/corrupt documents; `$0.02` per successfully parsed document (`<=50p`, `+$0.001` per extra page).
+- **Pricing**: Paid Apify document results are temporarily disabled in this source version. Samples and failed parses do not trigger document events. Platform usage or start charges may apply separately; the hosted version may differ.
 
 ---
 
@@ -69,7 +69,7 @@ Import [`examples/n8n-hangulparse-workflow.json`](../examples/n8n-hangulparse-wo
 
 1. Set the environment variable `APIFY_API_TOKEN` in n8n (or replace the `Authorization` header with your Apify token).
 2. Click **Execute Workflow** — runs the built-in `gov-rfp-hwpx` sample at `$0` and splits RAG chunks ready for Pinecone, Qdrant, pgvector, or OpenAI Embeddings.
-3. For production `.hwp`/`.hwpx` files, replace `"sampleId"` in the HTTP Request body with `"url": "https://..."` or `"base64": "..."`.
+3. For `.hwp`/`.hwpx` files, replace `"sampleId"` with `"base64": "..."`. URL input is temporarily disabled. Apify storage retention policies may apply.
 
 ---
 

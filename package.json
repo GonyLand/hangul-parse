@@ -16,7 +16,7 @@
     "benchmark": "node benchmarks/run-benchmark.mjs"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.15.0"
   },
   "keywords": [
     "hwp",
@@ -30,8 +30,7 @@
     "apify-actor",
     "owpml"
   ],
-  "dependencies": {},
-  "optionalDependencies": {
-    "apify": "^3.2.6"
+  "dependencies": {
+    "apify": "4.0.0"
   }
 }

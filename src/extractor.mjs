@@ -14,7 +14,7 @@ export const SCHEMA_VERSION = '1.0.0';
 export const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024; // 50 MB hard cap
 export const PPE_BASE_PRICE_USD = 0.02; // $0.02 per successfully parsed document
 export const PPE_INCLUDED_PAGES = 50;
-export const PPE_EXTRA_PAGE_USD = 0.001; // $0.001 per page above 50 pages
+export const PPE_EXTRA_PAGE_USD = 0; // Page counts are estimates and are not billed.
 
 const HWP3_MAGIC = Buffer.from('HWP Document File V3.00', 'ascii');
 const PDF_MAGIC = Buffer.from('%PDF-', 'ascii');
@@ -101,7 +101,7 @@ export function assertSafeRemoteUrl(rawUrl) {
 }
 
 async function resolveInputBuffer({ buffer, filePath, base64, url, sampleId, allowLocalFile = true }) {
-  if (sampleId) {
+  if (sampleId && !buffer && !filePath && !base64 && !url) {
     const sample = getSampleBuffer(sampleId);
     if (!sample) {
       const err = new Error(`UNKNOWN_SAMPLE_ID: ${sampleId}. Available: ${Object.keys(BUILTIN_SAMPLES).join(', ')}`);
@@ -132,20 +132,12 @@ async function resolveInputBuffer({ buffer, filePath, base64, url, sampleId, all
   }
 
   if (typeof url === 'string' && url.trim().length > 0) {
-    const safeUrl = assertSafeRemoteUrl(url.trim());
-    const res = await fetch(safeUrl, {
-      method: 'GET',
-      redirect: 'follow',
-      signal: AbortSignal.timeout(25_000),
-    });
-    if (!res.ok) {
-      const err = new Error(`REMOTE_FETCH_HTTP_${res.status}`);
-      err.code = `FETCH_HTTP_${res.status}`;
-      err.unsupportedStatus = 'needs_input';
-      throw err;
-    }
-    const arrayBuf = await res.arrayBuffer();
-    return { buf: Buffer.from(arrayBuf), isSample: false };
+    // DNS rebinding and redirects bypass the previous hostname-only check.
+    // Disable URL fetching until all connections are pinned to validated public IPs.
+    const err = new Error('REMOTE_URL_TEMPORARILY_DISABLED_USE_BASE64');
+    err.code = 'REMOTE_URL_DISABLED';
+    err.unsupportedStatus = 'needs_input';
+    throw err;
   }
 
   const err = new Error('NO_DOCUMENT_INPUT_PROVIDED (supply sampleId, base64, url, or filePath)');
@@ -164,8 +156,8 @@ export function calculatePpeEvents({ status, pageCount = 0, isSample = false }) 
       billing_reason: isSample ? 'FREE_BUILTIN_SAMPLE' : 'ZERO_CHARGE_ON_FAILURE',
     };
   }
-  const extraPages = Math.max(0, Number(pageCount || 0) - PPE_INCLUDED_PAGES);
-  const estimatedUsd = Number((PPE_BASE_PRICE_USD + extraPages * PPE_EXTRA_PAGE_USD).toFixed(4));
+  const extraPages = 0; // Page count is estimated; do not charge a speculative surcharge.
+  const estimatedUsd = PPE_BASE_PRICE_USD;
   return {
     chargeable: true,
     document_parsed: 1,
@@ -257,7 +249,7 @@ export async function extractDocument(input = {}) {
       page_count: parsed.pageCount,
       elapsed_ms: elapsedMs,
       parser: parsed.parser,
-      retention_policy: 'ZERO_RETENTION_IN_MEMORY_ONLY',
+      retention_policy: 'PROCESSING_EPHEMERAL_PLATFORM_STORAGE_MAY_APPLY',
       warnings: parsed.warnings || [],
       error: null,
       metadata: parsed.metadata,
@@ -286,7 +278,7 @@ export async function extractDocument(input = {}) {
       page_count: 0,
       elapsed_ms: elapsedMs,
       parser: 'hangulparse@1.0.0',
-      retention_policy: 'ZERO_RETENTION_IN_MEMORY_ONLY',
+      retention_policy: 'PROCESSING_EPHEMERAL_PLATFORM_STORAGE_MAY_APPLY',
       warnings: [],
       error: {
         code: err?.code || 'PARSE_FAILED',
@@ -335,7 +327,7 @@ export function getOutputSchema() {
       page_count: 'integer',
       elapsed_ms: 'integer',
       parser: 'string',
-      retention_policy: '"ZERO_RETENTION_IN_MEMORY_ONLY"',
+      retention_policy: '"PROCESSING_EPHEMERAL_PLATFORM_STORAGE_MAY_APPLY"',
       warnings: 'string[]',
       error: '{ code, message, unsupportedStatus } | null',
       metadata: '{ title, author, created, modified, hwpVersion, sectionCount, tableCount, paragraphCount, footnoteCount } | null',
