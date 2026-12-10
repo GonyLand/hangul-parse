@@ -159,8 +159,7 @@ async function handleMcpRpc(rpcReq, { onCharge, requestId }) {
         try {
           await onCharge(result, requestId);
         } catch (err) {
-          if (err?.message !== 'BILLING_TEMPORARILY_DISABLED') throw err;
-          return { jsonrpc: '2.0', id, error: { code: -32000, message: 'BILLING_TEMPORARILY_DISABLED' } };
+          return { jsonrpc: '2.0', id, error: { code: -32000, message: err?.message?.startsWith('BILLING_') ? err.message : 'BILLING_CHARGE_FAILED' } };
         }
       }
       return {

@@ -5,7 +5,7 @@ Connect your AI agent, IDE, workflow automation, or RAG pipeline to **HangulPars
 - **Apify Store Listing**: https://apify.com/kordata-labs/hangul-parse
 - **Hosted REST Base URL**: `https://kordata-labs--hangul-parse.apify.actor`
 - **Hosted Remote MCP URL**: `https://kordata-labs--hangul-parse.apify.actor/mcp` (Streamable HTTP, JSON-RPC 2.0)
-- **Pricing**: Paid Apify document results are temporarily disabled in this source version. Samples and failed parses do not trigger document events. Platform usage or start charges may apply separately; the hosted version may differ.
+- **Pricing**: Successful Apify document parses cost $0.02 each; estimated pages have no extra charge. Samples and failed parses do not trigger document events. Platform usage or start charges may apply separately; the hosted version may differ.
 
 ---
 

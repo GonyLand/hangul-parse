@@ -1,6 +1,6 @@
 """HangulParse LangChain Document Loader example (Korean HWP/HWPX -> RAG Documents).
 
-Zero-retention hosted API via Apify Standby:
+Hosted API via Apify Standby (platform storage policies may apply):
   https://kordata-labs--hangul-parse.apify.actor/v1/extract_for_rag
 Pricing: $0 for built-in samples & failed parses, $0.02 per successfully parsed doc (<=50p).
 

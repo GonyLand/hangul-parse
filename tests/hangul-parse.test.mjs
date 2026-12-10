@@ -85,7 +85,7 @@ test('Encrypted HWP 5.0 and corrupt binaries fail closed with $0 billing and 3-w
   assert.equal(badRes.pricing_events.estimated_usd, 0);
 });
 
-test('pricing estimates and suspended billing preserve free errors and samples', async () => {
+test('pricing estimates and billing preserve free errors and samples', async () => {
   assert.deepEqual(calculatePpeEvents({ status: 'ok', pageCount: 10, isSample: false }), {
     chargeable: true,
     document_parsed: 1,
@@ -108,8 +108,8 @@ test('pricing estimates and suspended billing preserve free errors and samples',
   await chargePpeResult(mockActor, { status: 'ok', chargeable: false, pricing_events: { document_parsed: 0, extra_pages: 0, billing_reason: 'FREE_BUILTIN_SAMPLE' } });
   assert.equal(calls.length, 0);
 
-  await assert.rejects(chargePpeResult(mockActor, { status: 'ok', chargeable: true }), /BILLING_TEMPORARILY_DISABLED/);
-  assert.equal(calls.length, 0);
+  await chargePpeResult(mockActor, { status: 'ok', chargeable: true }, { idempotencyKey: 'batch-document-0' });
+  assert.deepEqual(calls, [{ eventName: 'document-parsed', count: 1, idempotencyKey: 'batch-document-0' }]);
 });
 
 test('SSRF URL guard blocks private IPs, localhost, cloud metadata, and file:// scheme', () => {
