@@ -1,15 +1,17 @@
 # HangulParse — Korean HWP / HWPX to RAG Markdown, Tables & Provenance JSON
 
+> This version temporarily disables document URL fetching; send base64 instead. Apify Actor runs store input and output in platform storage; consult Apify's retention settings before submitting sensitive documents. Page counts are estimates and no extra-page event is charged. Requests can incur platform start or usage charges as shown by Apify. Hosted deployment and actual billing require independent verification.
+
 **Deterministic Korean public-document parser for AI agents, RAG pipelines, MCP clients, and Apify Pay-Per-Event automation.**
 
-> **Hosted API & Remote MCP (Live on Apify Store)**: [https://apify.com/kordata-labs/hangul-parse](https://apify.com/kordata-labs/hangul-parse) — Try built-in Korean RFP/budget samples for `$0`, pay `$0.02` per successfully parsed document (`+$0.001/page` over 50p, `$0` on failures).
+> **Hosted API & Remote MCP**: [Apify Store](https://apify.com/kordata-labs/hangul-parse). Platform charges and deployment version are shown on Apify.
 
 - **Native HWPX (KS X 6101 / OWPML) & HWP 5.0 (OLE2/CFBF) Engine**: Zero external runtime dependencies, **1ms median / 2ms p95** native extraction speed.
 - **Merged-Cell Table Preservation (`colSpan` / `rowSpan`)**: Reconstructs complex Korean government budget & bid tables into both clean GitHub-Flavored Markdown and structured cell-coordinate JSON.
 - **Table-Safe RAG Chunks with Provenance**: Splits documents into chunks carrying deterministic `chunkId`, `headingPath` breadcrumb, `pageStart`/`pageEnd`, `tableIds`, and Korean-aware token estimates. Large tables repeat column headers across split chunks — never broken mid-row.
 - **Optional LibreOffice + H2Orestart v0.8.0 Container Fallback**: Included in `Dockerfile` (MPL-2.0 + Nanum OFL-1.1 fonts) for legacy HWP 3.0 and Office formats.
-- **Zero-Retention Privacy**: Processed in memory (ephemeral `/tmp` wiped unconditionally on fallback). Never logs filenames or raw content — only SHA-256 digest, MIME type, byte length, page count, and latency.
-- **Fair Pay-Per-Event Billing (`$0` on Failure)**: `$0.02` per successfully parsed document (up to 50 pages), `+$0.001` per additional page above 50 pages, and **`$0` on encrypted, corrupt, unsupported, or built-in sample documents**.
+- **Privacy**: Parsing uses memory and fallback uses temporary files. Apify Actor inputs and dataset outputs may persist in platform storage.
+- **Pay-Per-Event**: A successful document triggers one `$0.02` document event; the estimated page count does not trigger additional page events. Samples and failed parses do not trigger document events. Apify may charge separately for platform usage or starts.
 
 ---
 
@@ -65,7 +67,7 @@ node src/cli.mjs sample gov-rfp-hwpx --markdown
   "page_count": 2,
   "elapsed_ms": 2,
   "parser": "hangulparse-native-hwpx@1.0.0",
-  "retention_policy": "ZERO_RETENTION_IN_MEMORY_ONLY",
+  "retention_policy": "PROCESSING_EPHEMERAL_PLATFORM_STORAGE_MAY_APPLY",
   "tables": [
     {
       "tableId": "tbl-1",
@@ -142,7 +144,7 @@ node src/cli.mjs schema
 import { extractDocument, extractForRag } from './src/extractor.mjs';
 
 const doc = await extractDocument({ filePath: './notice.hwpx' });
-const rag = await extractForRag({ url: 'https://example.org/public-rfp.hwp', maxChunkChars: 1200 });
+const rag = await extractForRag({ filePath: './notice.hwpx', maxChunkChars: 1200 });
 ```
 
 ### 3. Remote MCP Server & REST API (Hosted on Apify Standby + Self-Host)
@@ -167,8 +169,8 @@ npm run serve
 **Endpoints:**
 - `GET /health` — Health & Apify Standby readiness probe
 - `GET /v1/schema` — Full JSON output schema & pricing contract
-- `POST /v1/extract_document` — `{ url | base64 | sampleId }` → Markdown + tables + heading tree
-- `POST /v1/extract_for_rag` — `{ url | base64 | sampleId, maxChunkChars?, overlapChars? }` → RAG provenance chunks
+- `POST /v1/extract_document` — `{ base64 | sampleId }` → Markdown + tables + heading tree
+- `POST /v1/extract_for_rag` — `{ base64 | sampleId, maxChunkChars?, overlapChars? }` → RAG provenance chunks
 - `POST /mcp` — MCP JSON-RPC 2.0 Streamable HTTP (`extract_hwp`, `extract_document`, `extract_for_rag`, `get_schema`)
 
 ### 4. Apify Store Actor (Batch + Standby MCP · Pay-Per-Event)
@@ -176,15 +178,15 @@ npm run serve
 - `.actor/actor.json` enables `usesStandbyMode: true` (`webServerMcpPath: "/mcp"`).
 - `.actor/pay_per_event.json` defines transparent Pay-Per-Event charges:
   - `document-parsed`: **$0.02** per successfully parsed document (up to 50 pages)
-  - `extra-page`: **$0.001** per page beyond 50 pages
+  - `extra-page`: not charged while page counts are estimates.
   - Failed, encrypted, corrupt, or built-in sample documents: **$0.00**
 
 ---
 
 ## Security & Privacy Guarantees
 
-- **Zero-Retention**: Documents are processed in memory and never persisted to disk or databases. Optional LibreOffice fallback writes only to a randomized ephemeral `/tmp` directory destroyed unconditionally in `finally`.
-- **SSRF Protection**: Remote URL fetching blocks loopback, private RFC1918/RFC4193 ranges, link-local cloud metadata IPs (`169.254.169.254`), and non-HTTP(S) schemes.
+- **Storage**: Apify stores Actor inputs and outputs according to its policies; optional LibreOffice processing uses temporary files.
+- **Remote URLs**: Disabled pending safe DNS and redirect handling; use base64.
 - **Remote File Isolation**: HTTP & MCP servers enforce `allowLocalFile: false` so remote callers cannot access local filesystem paths.
 
 ---

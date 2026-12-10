@@ -22,8 +22,8 @@ RUN mkdir -p /opt/h2orestart \
 
 WORKDIR /usr/src/app
 
-COPY package.json ./
-RUN npm install --omit=dev --include=optional || npm install --omit=dev
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
 
 COPY .actor ./.actor
 COPY src ./src

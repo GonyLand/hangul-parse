@@ -9,11 +9,11 @@ export const MCP_TOOLS = Object.freeze([
   {
     name: 'extract_hwp',
     description:
-      'Extract a Korean HWP (5.0 binary) or HWPX (KS X 6101) document into clean Markdown, heading tree, merged-cell tables JSON, and metadata. Zero-retention privacy. Free built-in samples available via sampleId ("gov-rfp-hwpx", "budget-table-hwp5", "statute-notice-hwpx").',
+      'Extract a Korean HWP or HWPX document. Platform retention rules may apply. Free built-in samples are available via sampleId.',
     inputSchema: {
       type: 'object',
       properties: {
-        url: { type: 'string', description: 'Public HTTPS URL of the .hwp or .hwpx document' },
+        url: { type: 'string', description: 'Temporarily disabled; use base64.' },
         base64: { type: 'string', description: 'Base64-encoded binary contents of the .hwp or .hwpx document' },
         sampleId: {
           type: 'string',
@@ -99,12 +99,12 @@ function sendJson(res, statusCode, payload) {
     'content-type': 'application/json; charset=utf-8',
     'content-length': Buffer.byteLength(body),
     'x-hangulparse-schema': SCHEMA_VERSION,
-    'x-retention-policy': 'zero-retention',
+    'x-retention-policy': 'platform-storage-may-apply',
   });
   res.end(body);
 }
 
-async function handleMcpRpc(rpcReq, { onCharge }) {
+async function handleMcpRpc(rpcReq, { onCharge, requestId }) {
   const id = rpcReq?.id ?? null;
   const method = rpcReq?.method;
   const params = rpcReq?.params || {};
@@ -156,7 +156,7 @@ async function handleMcpRpc(rpcReq, { onCharge }) {
       };
       const result = toolName === 'extract_for_rag' ? await extractForRag(safeInput) : await extractDocument(safeInput);
       if (result.chargeable && typeof onCharge === 'function') {
-        await onCharge(result);
+        await onCharge(result, requestId);
       }
       return {
         jsonrpc: '2.0',
@@ -195,7 +195,7 @@ export function createHangulParseServer({ onCharge = null } = {}) {
           service: 'hangulparse',
           version: '1.0.0',
           schema_version: SCHEMA_VERSION,
-          retention_policy: 'ZERO_RETENTION_IN_MEMORY_ONLY',
+          retention_policy: 'PROCESSING_EPHEMERAL_PLATFORM_STORAGE_MAY_APPLY',
           endpoints: ['/health', '/v1/schema', '/v1/extract_document', '/v1/extract_for_rag', '/mcp'],
           standby_probe: Boolean(req.headers['x-apify-container-server-readiness-probe']),
         });
@@ -222,14 +222,14 @@ export function createHangulParseServer({ onCharge = null } = {}) {
           ? await extractForRag(safeInput)
           : await extractDocument(safeInput);
         if (result.chargeable && typeof onCharge === 'function') {
-          await onCharge(result);
+          await onCharge(result, req.headers['x-actor-request-id']);
         }
         return sendJson(res, result.status === 'ok' ? 200 : 422, result);
       }
 
       if (req.method === 'POST' && pathname === '/mcp') {
         const rpc = await readJsonBody(req);
-        const response = await handleMcpRpc(rpc, { onCharge });
+        const response = await handleMcpRpc(rpc, { onCharge, requestId: req.headers['x-actor-request-id'] });
         return sendJson(res, 200, response);
       }
 

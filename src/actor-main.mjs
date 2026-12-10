@@ -16,23 +16,22 @@ async function loadApifyActorSdk() {
   }
 }
 
-export async function chargePpeResult(Actor, result) {
-  if (!Actor || typeof Actor.charge !== 'function') return { charged: false, reason: 'NO_APIFY_SDK' };
+export async function chargePpeResult(Actor, result, { requestId, requireRequestId = false } = {}) {
   if (!result || result.status !== 'ok' || !result.chargeable) {
     return { charged: false, reason: result?.pricing_events?.billing_reason || 'NON_CHARGEABLE' };
   }
-  const events = result.pricing_events || {};
-  if (events.document_parsed > 0) {
-    await Actor.charge({ eventName: 'document-parsed', count: events.document_parsed });
-  }
-  if (events.extra_pages > 0) {
-    await Actor.charge({ eventName: 'extra-page', count: events.extra_pages });
-  }
-  return { charged: true, document_parsed: events.document_parsed, extra_pages: events.extra_pages };
+  if (!Actor || typeof Actor.charge !== 'function') throw new Error('BILLING_UNAVAILABLE');
+  if (requireRequestId && (typeof requestId !== 'string' || !requestId)) throw new Error('BILLING_REQUEST_ID_REQUIRED');
+  // One atomic event: page counts are estimates and two separate charges can leave
+  // a customer partially charged without receiving a result.
+  const charge = await Actor.charge({ eventName: 'document-parsed', count: 1, ...(requestId ? { requestId } : {}) });
+  if (charge?.chargedCount !== 1) throw new Error('BILLING_NOT_CONFIRMED');
+  return { charged: true, document_parsed: 1, extra_pages: 0 };
 }
 
 export async function runActorMain() {
   const Actor = await loadApifyActorSdk();
+  if (!Actor && /^(1|true)$/i.test(process.env.APIFY_IS_AT_HOME || '')) throw new Error('APIFY_SDK_REQUIRED');
   if (Actor) {
     await Actor.init();
   }
@@ -48,8 +47,8 @@ export async function runActorMain() {
     );
     await startServer({
       port,
-      onCharge: async (result) => {
-        await chargePpeResult(Actor, result);
+      onCharge: async (result, requestId) => {
+        await chargePpeResult(Actor, result, { requestId, requireRequestId: true });
       },
     });
     console.log(JSON.stringify({ event: 'hangulparse_standby_ready', port }));
@@ -71,7 +70,8 @@ export async function runActorMain() {
         });
       }
     } else if (input.url || input.base64 || input.sampleId) {
-      items.push({ url: input.url, base64: input.base64, sampleId: input.sampleId });
+      // The console supplies a default sampleId even when a customer supplies a document.
+      items.push({ url: input.url, base64: input.base64, sampleId: input.url || input.base64 ? undefined : input.sampleId });
     } else {
       // Zero-friction default: run built-in Korean RFP sample at $0
       items.push({ sampleId: 'gov-rfp-hwpx' });
@@ -81,6 +81,7 @@ export async function runActorMain() {
     for (const item of items) {
       const req = {
         ...item,
+        sampleId: item.url || item.base64 ? undefined : item.sampleId,
         engine: input.engine || 'auto',
         includeChunks,
         maxChunkChars: input.maxChunkChars ?? 1200,
@@ -89,7 +90,7 @@ export async function runActorMain() {
         allowLocalFile: false,
       };
       const res = mode === 'extract_for_rag' ? await extractForRag(req) : await extractDocument(req);
-      await chargePpeResult(Actor, res);
+      if (Actor) await chargePpeResult(Actor, res);
       results.push(res);
       if (Actor) {
         await Actor.pushData(res);

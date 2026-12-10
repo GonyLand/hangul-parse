@@ -3,7 +3,7 @@
   "info": {
     "title": "HangulParse Korean HWP/HWPX Document Intelligence API",
     "version": "1.0.0",
-    "description": "Deterministic Korean HWP (5.0) & HWPX (KS X 6101) to Markdown, merged-cell tables JSON, and RAG chunks API + Remote MCP Server. Zero-retention privacy."
+    "description": "Korean HWP and HWPX extraction. Platform storage policies may apply. URL inputs are temporarily disabled."
   },
   "paths": {
     "/health": {

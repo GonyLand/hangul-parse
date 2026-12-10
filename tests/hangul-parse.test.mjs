@@ -13,7 +13,7 @@ test('HWPX native parser extracts headings, merged-cell tables (colSpan/rowSpan)
   assert.equal(res.parser, 'hangulparse-native-hwpx@1.0.0');
   assert.equal(res.chargeable, false); // Built-in sample is always $0
   assert.equal(res.pricing_events.estimated_usd, 0);
-  assert.equal(res.retention_policy, 'ZERO_RETENTION_IN_MEMORY_ONLY');
+  assert.equal(res.retention_policy, 'PROCESSING_EPHEMERAL_PLATFORM_STORAGE_MAY_APPLY');
   assert.match(res.source_file_hash, /^[0-9a-f]{64}$/);
 
   assert.equal(res.heading_tree.length, 3);
@@ -85,7 +85,7 @@ test('Encrypted HWP 5.0 and corrupt binaries fail closed with $0 billing and 3-w
   assert.equal(badRes.pricing_events.estimated_usd, 0);
 });
 
-test('Pay-Per-Event billing charges $0.02 up to 50p, +$0.001/extra page above 50p, and $0 on error/sample', async () => {
+test('Pay-Per-Event bills a flat $0.02 and $0 on error/sample', async () => {
   assert.deepEqual(calculatePpeEvents({ status: 'ok', pageCount: 10, isSample: false }), {
     chargeable: true,
     document_parsed: 1,
@@ -96,22 +96,21 @@ test('Pay-Per-Event billing charges $0.02 up to 50p, +$0.001/extra page above 50
   assert.deepEqual(calculatePpeEvents({ status: 'ok', pageCount: 65, isSample: false }), {
     chargeable: true,
     document_parsed: 1,
-    extra_pages: 15,
-    estimated_usd: 0.035,
+    extra_pages: 0,
+    estimated_usd: 0.02,
     billing_reason: 'SUCCESSFUL_EXTRACTION',
   });
 
   // Verify Apify Actor.charge adapter never charges on error or sample
   const calls = [];
-  const mockActor = { charge: async (ev) => calls.push(ev) };
+  const mockActor = { charge: async (ev) => { calls.push(ev); return { chargedCount: 1 }; } };
   await chargePpeResult(mockActor, { status: 'error', chargeable: false, pricing_events: { document_parsed: 0, extra_pages: 0 } });
   await chargePpeResult(mockActor, { status: 'ok', chargeable: false, pricing_events: { document_parsed: 0, extra_pages: 0, billing_reason: 'FREE_BUILTIN_SAMPLE' } });
   assert.equal(calls.length, 0);
 
-  await chargePpeResult(mockActor, { status: 'ok', chargeable: true, pricing_events: { document_parsed: 1, extra_pages: 5 } });
+  await chargePpeResult(mockActor, { status: 'ok', chargeable: true, pricing_events: { document_parsed: 1, extra_pages: 5 } }, { requestId: 'request-1', requireRequestId: true });
   assert.deepEqual(calls, [
-    { eventName: 'document-parsed', count: 1 },
-    { eventName: 'extra-page', count: 5 },
+    { eventName: 'document-parsed', count: 1, requestId: 'request-1' },
   ]);
 });
 

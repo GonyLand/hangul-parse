@@ -15,13 +15,13 @@
     "url": {
       "title": "Document URL (.hwp / .hwpx)",
       "type": "string",
-      "description": "Public HTTPS URL of a Korean .hwp or .hwpx document to extract.",
+      "description": "Temporarily disabled for security. Use Base64 instead.",
       "editor": "textfield"
     },
     "base64": {
       "title": "Document Base64 Payload",
       "type": "string",
-      "description": "Base64-encoded binary content of a .hwp or .hwpx file (up to 50MB). Processed in-memory only and never stored.",
+      "description": "Base64-encoded document (up to 50MB). Apify may retain Actor inputs and outputs according to its storage policy.",
       "editor": "textarea"
     },
     "documents": {
