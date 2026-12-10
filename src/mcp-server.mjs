@@ -226,7 +226,11 @@ export function createHangulParseServer({ onCharge = null } = {}) {
           ? await extractForRag(safeInput)
           : await extractDocument(safeInput);
         if (result.chargeable && typeof onCharge === 'function') {
-          await onCharge(result, req.headers['x-actor-request-id']);
+          try {
+            await onCharge(result, req.headers['x-actor-request-id']);
+          } catch (err) {
+            throw new Error(err?.message?.startsWith('BILLING_') ? err.message : 'BILLING_CHARGE_FAILED');
+          }
         }
         return sendJson(res, result.status === 'ok' ? 200 : 422, result);
       }
