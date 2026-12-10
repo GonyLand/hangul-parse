@@ -18,7 +18,7 @@ export const MCP_TOOLS = Object.freeze([
         sampleId: {
           type: 'string',
           enum: ['gov-rfp-hwpx', 'budget-table-hwp5', 'statute-notice-hwpx'],
-          description: 'Optional built-in Korean public document sample ($0 free test)',
+          description: 'Built-in Korean sample; no document event. Platform start or usage charges may apply.',
         },
         includeChunks: { type: 'boolean', description: 'Also return RAG-ready provenance chunks', default: false },
         maxChunkChars: { type: 'integer', description: 'Max characters per RAG chunk (default 1200)', default: 1200 },
@@ -28,7 +28,7 @@ export const MCP_TOOLS = Object.freeze([
   {
     name: 'extract_document',
     description:
-      'Extract HWP/HWPX (or Office fallback) document into deterministic Markdown, heading_tree, tables (colSpan/rowSpan preserved), footnotes, and SHA-256 provenance metadata. Failed parses are $0 non-chargeable.',
+      'Extract HWP/HWPX (or Office fallback) document into deterministic Markdown, heading_tree, tables (colSpan/rowSpan preserved), footnotes, and SHA-256 provenance metadata. Failed parses have no document event; platform charges may apply.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -59,7 +59,7 @@ export const MCP_TOOLS = Object.freeze([
   },
   {
     name: 'get_schema',
-    description: 'Return HangulParse output JSON schema, Pay-Per-Event pricing rules ($0 on failure), and free sample IDs.',
+    description: 'Return the output schema, document event pricing rules, and sample IDs. Platform charges may apply.',
     inputSchema: { type: 'object', properties: {} },
   },
 ]);

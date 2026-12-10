@@ -17,7 +17,7 @@
 
 ## Input → Output Preview (Real Korean HWPX RFP Sample)
 
-Run immediately at `$0` with a built-in Korean public RFP document:
+Try a built-in Korean public RFP document without a document event. Apify start or usage charges may apply:
 
 ```bash
 node src/cli.mjs sample gov-rfp-hwpx --markdown
@@ -125,7 +125,7 @@ Full per-document report: [`benchmarks/RESULTS.md`](./benchmarks/RESULTS.md).
 ### 1. CLI
 
 ```bash
-# Test built-in Korean public documents ($0)
+# Test built-in samples (no document event; platform charges may apply)
 node src/cli.mjs sample gov-rfp-hwpx --rag
 node src/cli.mjs sample budget-table-hwp5 --markdown
 node src/cli.mjs sample statute-notice-hwpx --markdown
