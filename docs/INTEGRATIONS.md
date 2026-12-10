@@ -59,7 +59,7 @@ Available MCP tools:
 - `extract_hwp` — Extract `.hwp` / `.hwpx` into Markdown, heading tree, merged-cell tables JSON
 - `extract_document` — Full structured extraction with footnotes & SHA-256 provenance
 - `extract_for_rag` — Table-safe, provenance-tagged RAG chunks (`chunkId`, `headingPath`, `pageStart`/`pageEnd`, `tableIds`)
-- `get_schema` — Output JSON schema, Pay-Per-Event pricing rules, and free sample IDs
+- `get_schema` — Output JSON schema, document event pricing rules, and sample IDs
 
 ---
 

@@ -308,6 +308,7 @@ export function getOutputSchema() {
     description: 'HangulParse Deterministic Korean HWP/HWPX Document & RAG Extraction Output Schema',
     pricing: {
       model: 'PAY_PER_EVENT',
+      note: 'Amounts describe document events only; platform start or usage charges may apply. Paid document results are temporarily disabled on Apify.',
       document_parsed_usd: PPE_BASE_PRICE_USD,
       included_pages: PPE_INCLUDED_PAGES,
       extra_page_usd: PPE_EXTRA_PAGE_USD,
@@ -318,7 +319,7 @@ export function getOutputSchema() {
     properties: {
       schema_version: 'string',
       status: '"ok" | "error"',
-      chargeable: 'boolean (false on error or free sample)',
+      chargeable: 'boolean (false for document events on error or built-in sample)',
       pricing_events: '{ chargeable, document_parsed, extra_pages, estimated_usd, billing_reason }',
       source_file_hash: 'sha256 hex digest (no filename stored)',
       format: '"hwpx" | "hwp" | "docx" | "odt" | null',

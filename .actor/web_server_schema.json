@@ -14,7 +14,7 @@
     },
     "/v1/schema": {
       "get": {
-        "summary": "Get deterministic output schema, PPE pricing, and built-in free sample IDs",
+        "summary": "Get output schema, document event pricing, and built-in sample IDs",
         "responses": { "200": { "description": "Schema JSON" } }
       }
     },

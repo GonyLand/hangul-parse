@@ -9,7 +9,7 @@ export const MCP_TOOLS = Object.freeze([
   {
     name: 'extract_hwp',
     description:
-      'Extract a Korean HWP or HWPX document. Platform retention rules may apply. Free built-in samples are available via sampleId.',
+      'Extract a Korean HWP or HWPX document. Platform retention rules may apply. Built-in samples incur no document event; platform charges may apply.',
     inputSchema: {
       type: 'object',
       properties: {
