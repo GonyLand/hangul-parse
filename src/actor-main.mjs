@@ -16,14 +16,20 @@ async function loadApifyActorSdk() {
   }
 }
 
-export async function chargePpeResult(Actor, result) {
+export async function chargePpeResult(Actor, result, { idempotencyKey, requestId, requireRequestId = false } = {}) {
   if (!result || result.status !== 'ok' || !result.chargeable) {
     return { charged: false, reason: result?.pricing_events?.billing_reason || 'NON_CHARGEABLE' };
   }
-  // A charge and result publication cannot be committed atomically; Apify's
-  // idempotency window expires after three minutes. Never charge until recovery
-  // and budget enforcement are safe across restarts and ambiguous failures.
-  throw new Error('BILLING_TEMPORARILY_DISABLED');
+  if (requireRequestId && (typeof requestId !== 'string' || !requestId.trim())) {
+    throw new Error('BILLING_REQUEST_ID_REQUIRED');
+  }
+  if (!Actor || typeof Actor.charge !== 'function') throw new Error('BILLING_UNAVAILABLE');
+  const charge = await Actor.charge({ eventName: 'document-parsed', count: 1,
+    ...(idempotencyKey ? { idempotencyKey } : {}),
+    ...(requestId ? { requestId, idempotencyKey: `request-${requestId}` } : {}),
+  });
+  if (charge?.chargedCount !== 1) throw new Error('BILLING_CHARGE_NOT_COMPLETED');
+  return { charged: true };
 }
 
 export async function runActorMain({ actor } = {}) {

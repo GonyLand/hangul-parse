@@ -1,6 +1,6 @@
 # HangulParse — Korean HWP / HWPX to RAG Markdown, Tables & Provenance JSON
 
-> This source version temporarily disables paid Apify document results while billing recovery and spending limits are investigated. Built-in samples remain available; the standalone local server is unaffected. Document URL fetching is disabled. Apify Actor runs store input and output in platform storage; consult Apify's retention settings before submitting sensitive documents. Requests can incur platform start or usage charges. The hosted deployment may run a different version.
+> Successful document parsing costs $0.02 per document on Apify; estimated pages have no extra charge. Built-in samples and failed parses have no document event. Document URL fetching is disabled. Apify Actor runs store input and output in platform storage; consult Apify's retention settings before submitting sensitive documents. Requests can incur platform start or usage charges. The hosted deployment may run a different version.
 
 **Deterministic Korean public-document parser for AI agents, RAG pipelines, MCP clients, and Apify Pay-Per-Event automation.**
 
@@ -11,7 +11,7 @@
 - **Table-Safe RAG Chunks with Provenance**: Splits documents into chunks carrying deterministic `chunkId`, `headingPath` breadcrumb, `pageStart`/`pageEnd`, `tableIds`, and Korean-aware token estimates. Large tables repeat column headers across split chunks — never broken mid-row.
 - **Optional LibreOffice + H2Orestart v0.8.0 Container Fallback**: Included in `Dockerfile` (MPL-2.0 + Nanum OFL-1.1 fonts) for legacy HWP 3.0 and Office formats.
 - **Privacy**: Parsing uses memory and fallback uses temporary files. Apify Actor inputs and dataset outputs may persist in platform storage.
-- **Pay-Per-Event**: Paid document results are temporarily disabled in this source version; samples and failed parses do not trigger document events. Apify may charge separately for platform usage or starts.
+- **Pay-Per-Event**: Successful documents incur one $0.02 event; estimated pages have no extra charge. Samples and failed parses do not trigger document events. Apify may charge separately for platform usage or starts.
 
 ---
 
@@ -176,7 +176,7 @@ npm run serve
 ### 4. Apify Store Actor (Batch + Standby MCP · Pay-Per-Event)
 
 - `.actor/actor.json` enables `usesStandbyMode: true` (`webServerMcpPath: "/mcp"`).
-- `.actor/pay_per_event.json` records proposed event prices, but this source version does not charge or return paid document results. Failed and built-in sample documents do not trigger document events.
+- `.actor/pay_per_event.json` defines the $0.02 successful document event; estimated pages have no extra charge. Failed and built-in sample documents do not trigger document events. Retrying a batch as a new run may charge successfully processed documents again.
 
 ---
 

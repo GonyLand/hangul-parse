@@ -146,7 +146,7 @@ function makeFixtureSpecs() {
     expectedStatus: 'ok',
     expectedChargeable: true,
     expectedMinPages: 55,
-    expectedExtraPages: 5,
+    expectedExtraPages: 0,
     expectedTables: 0,
     expectedMergedTables: 0,
     expectedFootnotes: 0,

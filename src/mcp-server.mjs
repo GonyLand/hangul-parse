@@ -159,8 +159,7 @@ async function handleMcpRpc(rpcReq, { onCharge, requestId }) {
         try {
           await onCharge(result, requestId);
         } catch (err) {
-          if (err?.message !== 'BILLING_TEMPORARILY_DISABLED') throw err;
-          return { jsonrpc: '2.0', id, error: { code: -32000, message: 'BILLING_TEMPORARILY_DISABLED' } };
+          return { jsonrpc: '2.0', id, error: { code: -32000, message: err?.message?.startsWith('BILLING_') ? err.message : 'BILLING_CHARGE_FAILED' } };
         }
       }
       return {
@@ -227,7 +226,11 @@ export function createHangulParseServer({ onCharge = null } = {}) {
           ? await extractForRag(safeInput)
           : await extractDocument(safeInput);
         if (result.chargeable && typeof onCharge === 'function') {
-          await onCharge(result, req.headers['x-actor-request-id']);
+          try {
+            await onCharge(result, req.headers['x-actor-request-id']);
+          } catch (err) {
+            throw new Error(err?.message?.startsWith('BILLING_') ? err.message : 'BILLING_CHARGE_FAILED');
+          }
         }
         return sendJson(res, result.status === 'ok' ? 200 : 422, result);
       }
