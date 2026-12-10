@@ -24,7 +24,7 @@ export async function chargePpeResult(Actor, result, { requestId, requireRequest
   if (requireRequestId && (typeof requestId !== 'string' || !requestId)) throw new Error('BILLING_REQUEST_ID_REQUIRED');
   // One atomic event: page counts are estimates and two separate charges can leave
   // a customer partially charged without receiving a result.
-  const charge = await Actor.charge({ eventName: 'document-parsed', count: 1, ...(requestId ? { requestId } : {}) });
+  const charge = await Actor.charge({ eventName: 'document-parsed', count: 1, ...(requestId ? { requestId, idempotencyKey: `document-${requestId}` } : {}) });
   if (charge?.chargedCount !== 1) throw new Error('BILLING_NOT_CONFIRMED');
   return { charged: true, document_parsed: 1, extra_pages: 0 };
 }

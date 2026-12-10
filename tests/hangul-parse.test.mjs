@@ -110,7 +110,7 @@ test('Pay-Per-Event bills a flat $0.02 and $0 on error/sample', async () => {
 
   await chargePpeResult(mockActor, { status: 'ok', chargeable: true, pricing_events: { document_parsed: 1, extra_pages: 5 } }, { requestId: 'request-1', requireRequestId: true });
   assert.deepEqual(calls, [
-    { eventName: 'document-parsed', count: 1, requestId: 'request-1' },
+    { eventName: 'document-parsed', count: 1, requestId: 'request-1', idempotencyKey: 'document-request-1' },
   ]);
 });
 

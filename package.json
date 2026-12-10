@@ -16,7 +16,7 @@
     "benchmark": "node benchmarks/run-benchmark.mjs"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.15.0"
   },
   "keywords": [
     "hwp",
