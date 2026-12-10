@@ -15,7 +15,10 @@ test('real input takes precedence over the console default sample', async () => 
 test('billing fails closed on missing request ID and unconfirmed charge', async () => {
   const result = { status: 'ok', chargeable: true };
   await assert.rejects(chargePpeResult({ charge: async () => ({ chargedCount: 1 }) }, result, { requireRequestId: true }), /BILLING_REQUEST_ID_REQUIRED/);
-  await assert.rejects(chargePpeResult({ charge: async () => ({ chargedCount: 0 }) }, result, { requestId: 'r1', requireRequestId: true }), /BILLING_NOT_CONFIRMED/);
+  const actor = { getChargingManager: () => ({ getPricingInfo: () => ({ isPayPerEvent: true, perEventPrices: { 'document-parsed': 0.02 } }) }), charge: async () => ({ chargedCount: 0 }) };
+  await assert.rejects(chargePpeResult(actor, result, { requestId: 'r1', requireRequestId: true }), /BILLING_NOT_CONFIRMED/);
+  actor.getChargingManager = () => ({ getPricingInfo: () => ({ isPayPerEvent: true, perEventPrices: {} }) });
+  await assert.rejects(chargePpeResult(actor, result, { idempotencyKey: 'batch-document-0' }), /BILLING_EVENT_UNAVAILABLE/);
 });
 
 test('REST and MCP pass their own Apify request ID to billing', async () => {

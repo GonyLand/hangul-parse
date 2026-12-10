@@ -16,15 +16,17 @@ async function loadApifyActorSdk() {
   }
 }
 
-export async function chargePpeResult(Actor, result, { requestId, requireRequestId = false } = {}) {
+export async function chargePpeResult(Actor, result, { requestId, idempotencyKey, requireRequestId = false } = {}) {
   if (!result || result.status !== 'ok' || !result.chargeable) {
     return { charged: false, reason: result?.pricing_events?.billing_reason || 'NON_CHARGEABLE' };
   }
   if (!Actor || typeof Actor.charge !== 'function') throw new Error('BILLING_UNAVAILABLE');
   if (requireRequestId && (typeof requestId !== 'string' || !requestId)) throw new Error('BILLING_REQUEST_ID_REQUIRED');
+  const pricing = Actor.getChargingManager?.().getPricingInfo();
+  if (!pricing?.isPayPerEvent || !Object.hasOwn(pricing.perEventPrices ?? {}, 'document-parsed')) throw new Error('BILLING_EVENT_UNAVAILABLE');
   // One atomic event: page counts are estimates and two separate charges can leave
   // a customer partially charged without receiving a result.
-  const charge = await Actor.charge({ eventName: 'document-parsed', count: 1, ...(requestId ? { requestId, idempotencyKey: `document-${requestId}` } : {}) });
+  const charge = await Actor.charge({ eventName: 'document-parsed', count: 1, ...(requestId ? { requestId } : {}), ...((idempotencyKey || requestId) ? { idempotencyKey: idempotencyKey || `document-${requestId}` } : {}) });
   if (charge?.chargedCount !== 1) throw new Error('BILLING_NOT_CONFIRMED');
   return { charged: true, document_parsed: 1, extra_pages: 0 };
 }
@@ -78,7 +80,7 @@ export async function runActorMain() {
     }
 
     const results = [];
-    for (const item of items) {
+    for (const [index, item] of items.entries()) {
       const req = {
         ...item,
         sampleId: item.url || item.base64 ? undefined : item.sampleId,
@@ -90,7 +92,7 @@ export async function runActorMain() {
         allowLocalFile: false,
       };
       const res = mode === 'extract_for_rag' ? await extractForRag(req) : await extractDocument(req);
-      if (Actor) await chargePpeResult(Actor, res);
+      if (Actor) await chargePpeResult(Actor, res, { idempotencyKey: `batch-document-${index}` });
       results.push(res);
       if (Actor) {
         await Actor.pushData(res);

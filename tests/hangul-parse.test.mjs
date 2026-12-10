@@ -103,7 +103,7 @@ test('Pay-Per-Event bills a flat $0.02 and $0 on error/sample', async () => {
 
   // Verify Apify Actor.charge adapter never charges on error or sample
   const calls = [];
-  const mockActor = { charge: async (ev) => { calls.push(ev); return { chargedCount: 1 }; } };
+  const mockActor = { getChargingManager: () => ({ getPricingInfo: () => ({ isPayPerEvent: true, perEventPrices: { 'document-parsed': 0.02 } }) }), charge: async (ev) => { calls.push(ev); return { chargedCount: 1 }; } };
   await chargePpeResult(mockActor, { status: 'error', chargeable: false, pricing_events: { document_parsed: 0, extra_pages: 0 } });
   await chargePpeResult(mockActor, { status: 'ok', chargeable: false, pricing_events: { document_parsed: 0, extra_pages: 0, billing_reason: 'FREE_BUILTIN_SAMPLE' } });
   assert.equal(calls.length, 0);
