@@ -1,4 +1,4 @@
-// @summary: Apify Pay-Per-Event Actor entrypoint supporting both Batch Run and Standby MCP/HTTP Server modes with graceful shutdown | last-verified: 2026-12-15
+// @summary: Apify Pay-Per-Event Actor entrypoint supporting Batch Run (with KVS EXTRACTED.md & TABLES.json exports) and Standby MCP/HTTP Server modes | last-verified: 2026-12-15
 import { pathToFileURL } from 'node:url';
 import { extractDocument, extractForRag } from './extractor.mjs';
 import { startServer } from './mcp-server.mjs';
@@ -38,7 +38,6 @@ export async function runActorMain({ actor, registerProcessSignals = true, shutd
   const isStandby = process.env.APIFY_META_ORIGIN === 'STANDBY' || process.env.HANGULPARSE_MODE === 'standby';
 
   if (Actor) {
-    // In Standby mode, disable SDK auto-exit/reboot so our single handler drains HTTP requests first.
     await Actor.init(isStandby ? { gracefulShutdown: false } : {});
   }
 
@@ -116,7 +115,6 @@ export async function runActorMain({ actor, registerProcessSignals = true, shutd
         });
       }
     } else if (input.fileUrl || input.url || input.base64 || input.sampleId) {
-      // The console supplies a default sampleId even when a customer supplies a document.
       const hasCustomerDoc = Boolean(input.fileUrl || input.url || input.base64);
       items.push({
         fileUrl: input.fileUrl,
@@ -125,7 +123,6 @@ export async function runActorMain({ actor, registerProcessSignals = true, shutd
         sampleId: hasCustomerDoc ? undefined : input.sampleId,
       });
     } else {
-      // Zero-friction default: run built-in Korean RFP sample at $0
       items.push({ sampleId: 'gov-rfp-hwpx' });
     }
 
@@ -137,6 +134,9 @@ export async function runActorMain({ actor, registerProcessSignals = true, shutd
         sampleId: hasCustomerDoc ? undefined : item.sampleId,
         engine: input.engine || 'auto',
         includeChunks,
+        tableFormat: input.tableFormat || 'markdown',
+        splitTablesAsChunks: Boolean(input.splitTablesAsChunks),
+        includeHeadersFooters: Boolean(input.includeHeadersFooters),
         maxChunkChars: input.maxChunkChars ?? 1200,
         overlapChars: input.overlapChars ?? 150,
         includeHeadingBreadcrumb: input.includeHeadingBreadcrumb !== false,
@@ -148,6 +148,20 @@ export async function runActorMain({ actor, registerProcessSignals = true, shutd
       if (Actor) {
         await Actor.pushData(res);
       }
+    }
+
+    // Export downloadable KVS artifacts (EXTRACTED.md & TABLES.json)
+    if (Actor && typeof Actor.setValue === 'function' && results.length > 0) {
+      const mdSections = results
+        .filter((r) => r.status === 'ok' && r.markdown)
+        .map((r, idx) => (results.length > 1 ? `<!-- Document #${idx + 1} (${r.format}) -->\n\n${r.markdown}` : r.markdown));
+      if (mdSections.length > 0) {
+        await Actor.setValue('EXTRACTED.md', mdSections.join('\n\n---\n\n'), { contentType: 'text/markdown; charset=utf-8' });
+      }
+      const allTables = results.flatMap((r, docIdx) =>
+        (r.tables || []).map((t) => ({ documentIndex: docIdx, format: r.format, sourceFileHash: r.source_file_hash, ...t }))
+      );
+      await Actor.setValue('TABLES.json', allTables);
     }
 
     if (!Actor) {

@@ -1,7 +1,7 @@
 {
   "name": "hangulparse",
-  "version": "1.0.0",
-  "description": "Deterministic Korean HWP/HWPX to RAG-ready Markdown, Tables (colspan/rowspan), and Provenance JSON Extraction Engine, MCP Server, and Apify Pay-Per-Event Actor",
+  "version": "2.0.0",
+  "description": "Deterministic Korean HWP/HWPX (ViewText decrypted, nested tables), PDF, DOCX & XLSX to RAG-ready Markdown, Lossless HTML/CSV Tables, and Provenance JSON Extraction Engine & Standby MCP Server",
   "type": "module",
   "license": "MIT",
   "main": "src/extractor.mjs",

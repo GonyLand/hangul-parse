@@ -1,4 +1,4 @@
-// @summary: Zero-dependency Remote MCP (JSON-RPC 2.0 Streamable HTTP) + REST API + Apify Standby Server for HangulParse | last-verified: 2026-12-15
+// @summary: Zero-dependency Remote MCP (JSON-RPC 2.0 Streamable HTTP) + REST API + Apify Standby Server for HangulParse v2.0 | last-verified: 2026-12-15
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { extractDocument, extractForRag, getOutputSchema, SCHEMA_VERSION } from './extractor.mjs';
@@ -9,19 +9,22 @@ export const MCP_TOOLS = Object.freeze([
   {
     name: 'extract_hwp',
     description:
-      'Extract a Korean HWP or HWPX document. Platform retention rules may apply. Built-in samples incur no document event; platform charges may apply.',
+      'Extract a Korean HWP/HWPX (including ViewText distribution HWP), PDF, DOCX, or XLSX document. Platform retention rules may apply. Built-in samples incur no document event; platform charges may apply.',
     inputSchema: {
       type: 'object',
       properties: {
-        fileUrl: { type: 'string', description: 'Uploaded HTTPS file URL (e.g. Apify Key-Value Store URL) for a .hwp or .hwpx document.' },
-        url: { type: 'string', description: 'Public HTTPS URL of a .hwp or .hwpx document (DNS-pinned SSRF protection enforced).' },
-        base64: { type: 'string', description: 'Base64-encoded binary contents of the .hwp or .hwpx document' },
+        fileUrl: { type: 'string', description: 'Uploaded HTTPS file URL (e.g. Apify Key-Value Store URL) for a .hwp, .hwpx, .pdf, .docx, or .xlsx document.' },
+        url: { type: 'string', description: 'Public HTTPS URL of a document (DNS-pinned SSRF protection enforced).' },
+        base64: { type: 'string', description: 'Base64-encoded binary contents of the document' },
         sampleId: {
           type: 'string',
           enum: ['gov-rfp-hwpx', 'budget-table-hwp5', 'statute-notice-hwpx'],
           description: 'Built-in Korean sample; no document event. Platform start or usage charges may apply.',
         },
+        tableFormat: { type: 'string', enum: ['markdown', 'html', 'both'], default: 'markdown', description: 'Table output format in markdown field (tables[] always includes markdown, html, and csv).' },
         includeChunks: { type: 'boolean', description: 'Also return RAG-ready provenance chunks', default: false },
+        splitTablesAsChunks: { type: 'boolean', description: 'Emit each table as its own atomic RAG chunk with heading breadcrumb', default: false },
+        includeHeadersFooters: { type: 'boolean', description: 'Include extracted headers/footers in body text (always present in headers_footers)', default: false },
         maxChunkChars: { type: 'integer', description: 'Max characters per RAG chunk (default 1200)', default: 1200 },
       },
     },
@@ -29,15 +32,18 @@ export const MCP_TOOLS = Object.freeze([
   {
     name: 'extract_document',
     description:
-      'Extract HWP/HWPX (or Office fallback) document into deterministic Markdown, heading_tree, tables (colSpan/rowSpan preserved), footnotes, and SHA-256 provenance metadata. Failed parses have no document event; platform charges may apply.',
+      'Extract HWP/HWPX (ViewText decrypted, nested tables), PDF, DOCX, or XLSX into deterministic Markdown, HTML/CSV tables (colSpan/rowSpan preserved), equations, links, footnotes, and metadata.',
     inputSchema: {
       type: 'object',
       properties: {
-        fileUrl: { type: 'string', description: 'Uploaded HTTPS file URL for a .hwp or .hwpx document.' },
-        url: { type: 'string', description: 'Public HTTPS URL of a .hwp or .hwpx document.' },
+        fileUrl: { type: 'string', description: 'Uploaded HTTPS file URL for a .hwp, .hwpx, .pdf, .docx, or .xlsx document.' },
+        url: { type: 'string', description: 'Public HTTPS URL of a document.' },
         base64: { type: 'string' },
         sampleId: { type: 'string', enum: ['gov-rfp-hwpx', 'budget-table-hwp5', 'statute-notice-hwpx'] },
+        tableFormat: { type: 'string', enum: ['markdown', 'html', 'both'], default: 'markdown' },
         includeChunks: { type: 'boolean', default: false },
+        splitTablesAsChunks: { type: 'boolean', default: false },
+        includeHeadersFooters: { type: 'boolean', default: false },
         maxChunkChars: { type: 'integer', default: 1200 },
         overlapChars: { type: 'integer', default: 150 },
       },
@@ -46,14 +52,17 @@ export const MCP_TOOLS = Object.freeze([
   {
     name: 'extract_for_rag',
     description:
-      'Extract a Korean HWP/HWPX document directly into table-safe, provenance-tagged RAG chunks (chunkId, headingPath, pageStart/End, tableIds, Korean-aware token count) alongside full Markdown and structured tables.',
+      'Extract Korean HWP/HWPX/PDF/DOCX/XLSX documents directly into table-safe, provenance-tagged RAG chunks (chunkId, chunkKind, headingPath, pageStart/End, tableIds, Korean-aware token count) alongside full Markdown and structured Markdown/HTML/CSV tables.',
     inputSchema: {
       type: 'object',
       properties: {
-        fileUrl: { type: 'string', description: 'Uploaded HTTPS file URL for a .hwp or .hwpx document.' },
-        url: { type: 'string', description: 'Public HTTPS URL of a .hwp or .hwpx document.' },
+        fileUrl: { type: 'string', description: 'Uploaded HTTPS file URL for a document.' },
+        url: { type: 'string', description: 'Public HTTPS URL of a document.' },
         base64: { type: 'string' },
         sampleId: { type: 'string', enum: ['gov-rfp-hwpx', 'budget-table-hwp5', 'statute-notice-hwpx'] },
+        tableFormat: { type: 'string', enum: ['markdown', 'html', 'both'], default: 'markdown' },
+        splitTablesAsChunks: { type: 'boolean', default: true },
+        includeHeadersFooters: { type: 'boolean', default: false },
         maxChunkChars: { type: 'integer', default: 1200 },
         overlapChars: { type: 'integer', default: 150 },
         includeHeadingBreadcrumb: { type: 'boolean', default: true },
@@ -119,7 +128,7 @@ async function handleMcpRpc(rpcReq, { onCharge, requestId }) {
       result: {
         protocolVersion: '2025-03-26',
         capabilities: { tools: {} },
-        serverInfo: { name: 'hangulparse-mcp', version: '1.0.0' },
+        serverInfo: { name: 'hangulparse-mcp', version: '2.0.0' },
       },
     };
   }
@@ -152,11 +161,14 @@ async function handleMcpRpc(rpcReq, { onCharge, requestId }) {
         url: args.url,
         base64: args.base64,
         sampleId: args.sampleId,
+        tableFormat: args.tableFormat,
         includeChunks: toolName === 'extract_for_rag' ? true : Boolean(args.includeChunks),
+        splitTablesAsChunks: Boolean(args.splitTablesAsChunks),
+        includeHeadersFooters: Boolean(args.includeHeadersFooters),
         maxChunkChars: args.maxChunkChars,
         overlapChars: args.overlapChars,
         includeHeadingBreadcrumb: args.includeHeadingBreadcrumb,
-        allowLocalFile: false, // Hard security boundary for remote callers
+        allowLocalFile: false,
       };
       const result = toolName === 'extract_for_rag' ? await extractForRag(safeInput) : await extractDocument(safeInput);
       if (result.chargeable && typeof onCharge === 'function') {
@@ -196,12 +208,11 @@ export function createHangulParseServer({ onCharge = null } = {}) {
       const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
       const pathname = urlObj.pathname;
 
-      // Apify Standby readiness probe & general healthcheck
       if (req.method === 'GET' && (pathname === '/' || pathname === '/health')) {
         return sendJson(res, 200, {
           ok: true,
           service: 'hangulparse',
-          version: '1.0.0',
+          version: '2.0.0',
           schema_version: SCHEMA_VERSION,
           retention_policy: 'PROCESSING_EPHEMERAL_PLATFORM_STORAGE_MAY_APPLY',
           endpoints: ['/health', '/v1/schema', '/v1/extract_document', '/v1/extract_for_rag', '/mcp'],
@@ -221,7 +232,10 @@ export function createHangulParseServer({ onCharge = null } = {}) {
           base64: body.base64,
           sampleId: body.sampleId,
           engine: body.engine || 'auto',
+          tableFormat: body.tableFormat,
           includeChunks: pathname === '/v1/extract_for_rag' ? true : Boolean(body.includeChunks),
+          splitTablesAsChunks: Boolean(body.splitTablesAsChunks),
+          includeHeadersFooters: Boolean(body.includeHeadersFooters),
           maxChunkChars: body.maxChunkChars,
           overlapChars: body.overlapChars,
           includeHeadingBreadcrumb: body.includeHeadingBreadcrumb,
@@ -263,7 +277,6 @@ export function startServer({ port = Number(process.env.APIFY_CONTAINER_PORT || 
   });
 }
 
-// Start directly when executed as main script
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   startServer().then(({ port, host }) => {
     console.log(JSON.stringify({ event: 'hangulparse_server_listening', host, port, schema: SCHEMA_VERSION }));

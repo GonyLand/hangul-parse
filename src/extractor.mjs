@@ -1,10 +1,11 @@
-// @summary: Unified HangulParse extractDocument & extractForRag API with magic-byte detection, DNS-pinned SSRF guard, and PPE billing rules | last-verified: 2026-12-15
+// @summary: Unified HangulParse v2.0 extractDocument & extractForRag API (HWP5/ViewText, HWPX, DOCX, XLSX, PDF, LibreOffice fallback) | last-verified: 2026-12-15
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { isZipBuffer, readZip } from './zip.mjs';
 import { isCfbfBuffer } from './cfbf.mjs';
 import { parseHwpxBuffer } from './hwpx-parser.mjs';
 import { parseHwp5Buffer } from './hwp5-parser.mjs';
+import { parseDocxBuffer, parseXlsxBuffer, parsePdfBuffer } from './office-pdf-parser.mjs';
 import { parseWithLibreOfficeFallback } from './fallback-libreoffice.mjs';
 import { renderMarkdownAndTree, buildRagChunks } from './rag-chunker.mjs';
 import { getSampleBuffer, BUILTIN_SAMPLES } from './samples.mjs';
@@ -12,7 +13,7 @@ import { assertSafeRemoteUrl, fetchSafeRemoteBuffer } from './safe-fetch.mjs';
 
 export { assertSafeRemoteUrl };
 
-export const SCHEMA_VERSION = '1.0.0';
+export const SCHEMA_VERSION = '2.0.0';
 export const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024; // 50 MB hard cap
 export const PPE_BASE_PRICE_USD = 0.02; // $0.02 per successfully parsed document
 export const PPE_INCLUDED_PAGES = 50;
@@ -47,6 +48,12 @@ export function detectDocumentFormat(buf) {
       }
       if (files.has('word/document.xml')) {
         return { format: 'docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+      }
+      if (files.has('xl/workbook.xml')) {
+        return { format: 'xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
+      }
+      if (files.has('ppt/presentation.xml')) {
+        return { format: 'pptx', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
       }
       if (files.has('content.xml') && mimeStr.includes('opendocument')) {
         return { format: 'odt', mimeType: mimeStr };
@@ -114,7 +121,7 @@ export function calculatePpeEvents({ status, pageCount = 0, isSample = false }) 
       billing_reason: isSample ? 'FREE_BUILTIN_SAMPLE' : 'ZERO_CHARGE_ON_FAILURE',
     };
   }
-  const extraPages = 0; // Page count is estimated; do not charge a speculative surcharge.
+  const extraPages = 0;
   const estimatedUsd = PPE_BASE_PRICE_USD;
   return {
     chargeable: true,
@@ -125,15 +132,22 @@ export function calculatePpeEvents({ status, pageCount = 0, isSample = false }) 
   };
 }
 
+function normalizeTableFormat(fmt) {
+  if (fmt === 'html' || fmt === 'both') return fmt;
+  return 'markdown';
+}
+
 /**
- * Extract a Korean HWP/HWPX (or fallback Office) document into deterministic Markdown, heading tree, tables, and metadata.
- * Privacy invariant: zero file persistence, never logs filename or raw content.
- * Billing invariant: chargeable=false ($0) on any error, empty output, or built-in sample.
+ * Extract a Korean HWP/HWPX, DOCX, XLSX, PDF (or LibreOffice fallback) document into deterministic Markdown,
+ * HTML/CSV tables, heading tree, equations, links, footnotes, metadata, and provenance RAG chunks.
  */
 export async function extractDocument(input = {}) {
   const startedAt = performance.now();
   const engineMode = input.engine || 'auto'; // 'auto' | 'native' | 'libreoffice'
   const includeChunks = Boolean(input.includeChunks);
+  const tableFormat = normalizeTableFormat(input.tableFormat);
+  const splitTablesAsChunks = Boolean(input.splitTablesAsChunks);
+  const includeHeadersFooters = Boolean(input.includeHeadersFooters);
   let buf = null;
   let isSample = false;
 
@@ -162,10 +176,16 @@ export async function extractDocument(input = {}) {
     if (engineMode === 'libreoffice') {
       parsed = parseWithLibreOfficeFallback(buf, { ext: detected.format === 'hwp5' ? 'hwp' : detected.format });
     } else if (detected.format === 'hwpx') {
-      parsed = parseHwpxBuffer(buf);
+      parsed = parseHwpxBuffer(buf, { includeHeadersFooters });
     } else if (detected.format === 'hwp5') {
-      parsed = parseHwp5Buffer(buf);
-    } else if ((detected.format === 'hwp3' || detected.format === 'docx' || detected.format === 'odt') && engineMode === 'auto') {
+      parsed = parseHwp5Buffer(buf, { includeHeadersFooters });
+    } else if (detected.format === 'docx') {
+      parsed = parseDocxBuffer(buf);
+    } else if (detected.format === 'xlsx') {
+      parsed = parseXlsxBuffer(buf);
+    } else if (detected.format === 'pdf') {
+      parsed = parsePdfBuffer(buf);
+    } else if ((detected.format === 'hwp3' || detected.format === 'odt' || detected.format === 'pptx') && engineMode === 'auto') {
       parsed = parseWithLibreOfficeFallback(buf, { ext: detected.format === 'hwp3' ? 'hwp' : detected.format });
     } else {
       const err = new Error(`UNSUPPORTED_OR_CORRUPT_FORMAT: detected=${detected.format}`);
@@ -174,7 +194,7 @@ export async function extractDocument(input = {}) {
       throw err;
     }
 
-    const { markdown, headingTree } = renderMarkdownAndTree(parsed.blocks, parsed.footnotes);
+    const { markdown, headingTree } = renderMarkdownAndTree(parsed.blocks, parsed.footnotes, { tableFormat });
     if (!markdown || markdown.trim().length === 0) {
       const err = new Error('EXTRACTED_CONTENT_EMPTY');
       err.code = 'EMPTY_EXTRACTION';
@@ -189,6 +209,8 @@ export async function extractDocument(input = {}) {
           maxChunkChars: input.maxChunkChars ?? 1200,
           overlapChars: input.overlapChars ?? 150,
           includeHeadingBreadcrumb: input.includeHeadingBreadcrumb !== false,
+          tableFormat,
+          splitTablesAsChunks,
         })
       : undefined;
 
@@ -207,6 +229,7 @@ export async function extractDocument(input = {}) {
       page_count: parsed.pageCount,
       elapsed_ms: elapsedMs,
       parser: parsed.parser,
+      table_format: tableFormat,
       retention_policy: 'PROCESSING_EPHEMERAL_PLATFORM_STORAGE_MAY_APPLY',
       warnings: parsed.warnings || [],
       error: null,
@@ -214,7 +237,10 @@ export async function extractDocument(input = {}) {
       markdown,
       heading_tree: headingTree,
       tables: parsed.tables,
-      footnotes: parsed.footnotes,
+      footnotes: parsed.footnotes || [],
+      equations: parsed.equations || [],
+      links: parsed.links || [],
+      headers_footers: parsed.headersFooters || { headers: [], footers: [] },
       ...(chunks ? { chunks } : {}),
     };
   } catch (err) {
@@ -235,7 +261,8 @@ export async function extractDocument(input = {}) {
       bytes: Buffer.isBuffer(buf) ? buf.length : 0,
       page_count: 0,
       elapsed_ms: elapsedMs,
-      parser: 'hangulparse@1.0.0',
+      parser: 'hangulparse@2.0.0',
+      table_format: tableFormat,
       retention_policy: 'PROCESSING_EPHEMERAL_PLATFORM_STORAGE_MAY_APPLY',
       warnings: [],
       error: {
@@ -248,6 +275,9 @@ export async function extractDocument(input = {}) {
       heading_tree: [],
       tables: [],
       footnotes: [],
+      equations: [],
+      links: [],
+      headers_footers: { headers: [], footers: [] },
       ...(includeChunks ? { chunks: [] } : {}),
     };
   }
@@ -263,7 +293,7 @@ export async function extractForRag(input = {}) {
 export function getOutputSchema() {
   return {
     schema_version: SCHEMA_VERSION,
-    description: 'HangulParse Deterministic Korean HWP/HWPX Document & RAG Extraction Output Schema',
+    description: 'HangulParse v2.0 Deterministic Korean HWP/HWPX/PDF/DOCX/XLSX Document & RAG Extraction Output Schema',
     pricing: {
       model: 'PAY_PER_EVENT',
       note: 'Amounts describe document events only; platform start or usage charges may apply. Successfully parsed documents incur one event; estimated pages have no extra charge.',
@@ -280,21 +310,25 @@ export function getOutputSchema() {
       chargeable: 'boolean (false for document events on error or built-in sample)',
       pricing_events: '{ chargeable, document_parsed, extra_pages, estimated_usd, billing_reason }',
       source_file_hash: 'sha256 hex digest (no filename stored)',
-      format: '"hwpx" | "hwp" | "docx" | "odt" | null',
+      format: '"hwpx" | "hwp" | "docx" | "xlsx" | "pdf" | "odt" | "pptx" | null',
       mime_type: 'string | null',
       bytes: 'integer',
       page_count: 'integer',
       elapsed_ms: 'integer',
       parser: 'string',
+      table_format: '"markdown" | "html" | "both"',
       retention_policy: '"PROCESSING_EPHEMERAL_PLATFORM_STORAGE_MAY_APPLY"',
       warnings: 'string[]',
       error: '{ code, message, unsupportedStatus } | null',
-      metadata: '{ title, author, created, modified, hwpVersion, sectionCount, tableCount, paragraphCount, footnoteCount } | null',
-      markdown: 'GFM Markdown string',
+      metadata: '{ title, subject, author, keywords, created, modified, hwpVersion, distributed, sectionCount, tableCount, paragraphCount, footnoteCount, equationCount, linkCount } | null',
+      markdown: 'GFM Markdown / HTML-table string',
       heading_tree: 'Array<{ id, level, title, sectionIndex, pageEstimate, blockIndex }>',
-      tables: 'Array<{ tableId, sectionIndex, pageEstimate, caption, rowCount, colCount, hasMergedCells, headers, rows, cells, markdown }>',
+      tables: 'Array<{ tableId, parentTableId?, isNested, sectionIndex, pageEstimate, caption, rowCount, colCount, hasMergedCells, headers, rows, cells, markdown, html, csv }>',
       footnotes: 'Array<{ id, kind, sectionIndex, pageEstimate, text }>',
-      chunks: 'Array<{ chunkId, chunkIndex, totalChunks, headingPath, sectionIndex, pageStart, pageEnd, blockTypes, tableIds, charCount, estimatedTokens, content }>',
+      equations: 'Array<{ id, script, sectionIndex, pageEstimate }>',
+      links: 'Array<{ text, url, sectionIndex?, pageEstimate? }>',
+      headers_footers: '{ headers: string[], footers: string[] }',
+      chunks: 'Array<{ chunkId, chunkIndex, totalChunks, chunkKind, headingPath, sectionIndex, pageStart, pageEnd, blockTypes, tableIds, charCount, estimatedTokens, content }>',
     },
   };
 }

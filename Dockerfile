@@ -1,5 +1,5 @@
-# HangulParse Standalone Container (Dual-Engine: Native Node 22 HWPX/HWP5 + LibreOffice H2Orestart v0.8.0 Fallback)
-# Clean OSS Licenses Only: MIT (HangulParse) + MPL-2.0 (LibreOffice & H2Orestart) + SIL OFL 1.1 (Nanum Fonts)
+# HangulParse v2.0 Standalone Container (Native Node 22 HWPX/HWP5-ViewText/DOCX/XLSX + Poppler PDF + LibreOffice H2Orestart Fallback)
+# Clean OSS Licenses Only: MIT (HangulParse) + MPL-2.0 (LibreOffice & H2Orestart) + GPL (poppler-utils CLI) + SIL OFL 1.1 (Nanum Fonts)
 FROM node:22-bookworm-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -10,6 +10,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
       curl \
+      poppler-utils \
       libreoffice-writer-nogui \
       fonts-nanum \
       fonts-nanum-coding \

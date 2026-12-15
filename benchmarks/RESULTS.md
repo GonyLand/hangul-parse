@@ -1,6 +1,6 @@
 # HangulParse Reproducible Benchmark Results
 
-- **Run timestamp**: `2026-12-10T08:24:39.168Z`
+- **Run timestamp**: `2026-12-15T09:25:05.904Z`
 - **Pass rate**: **24/24** (100% PASS)
 - **Keyword & numeric recall**: **100%**
 - **Merged-cell table (`colSpan`/`rowSpan`) preservation**: **100%**
@@ -9,12 +9,12 @@
 
 | Fixture | Format | Status | Pages | Tables | RAG Chunks | Latency | PPE Cost | Recall | Pass |
 |---|---|---|---:|---:|---:|---:|---:|---:|:---:|
-| `01-gov-rfp.hwpx` | hwpx | ok | 2 | 1 | 1 | 7ms | $0.020 | 5/5 | PASS |
+| `01-gov-rfp.hwpx` | hwpx | ok | 2 | 1 | 1 | 10ms | $0.020 | 5/5 | PASS |
 | `02-bid-notice.hwpx` | hwpx | ok | 2 | 1 | 1 | 2ms | $0.020 | 5/5 | PASS |
-| `03-statute-amend.hwpx` | hwpx | ok | 2 | 1 | 1 | 2ms | $0.020 | 5/5 | PASS |
+| `03-statute-amend.hwpx` | hwpx | ok | 2 | 1 | 1 | 1ms | $0.020 | 5/5 | PASS |
 | `04-env-impact.hwpx` | hwpx | ok | 2 | 1 | 1 | 1ms | $0.020 | 5/5 | PASS |
-| `05-council-minutes.hwpx` | hwpx | ok | 2 | 1 | 1 | 1ms | $0.020 | 5/5 | PASS |
-| `06-welfare-grant.hwpx` | hwpx | ok | 2 | 1 | 1 | 2ms | $0.020 | 5/5 | PASS |
+| `05-council-minutes.hwpx` | hwpx | ok | 2 | 1 | 1 | 2ms | $0.020 | 5/5 | PASS |
+| `06-welfare-grant.hwpx` | hwpx | ok | 2 | 1 | 1 | 1ms | $0.020 | 5/5 | PASS |
 | `07-edu-curriculum.hwpx` | hwpx | ok | 2 | 1 | 1 | 1ms | $0.020 | 5/5 | PASS |
 | `08-med-safety.hwpx` | hwpx | ok | 2 | 1 | 1 | 1ms | $0.020 | 5/5 | PASS |
 | `09-agri-subsidy.hwpx` | hwpx | ok | 2 | 1 | 1 | 1ms | $0.020 | 5/5 | PASS |
