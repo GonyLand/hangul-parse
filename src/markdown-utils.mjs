@@ -1,4 +1,4 @@
-// @summary: Shared Korean document heading classifier, merged-cell table normalizer, and GFM Markdown renderer | last-verified: 2026-12-08
+// @summary: Shared Korean document heading classifier, merged-cell table normalizer (Markdown/HTML/CSV), and token estimator | last-verified: 2026-12-15
 
 export function normalizeText(str) {
   return String(str || '')
@@ -9,6 +9,23 @@ export function normalizeText(str) {
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+export function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function escapeCsvCell(str) {
+  const s = String(str ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  if (/[",\n]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
 }
 
 /**
@@ -51,10 +68,90 @@ export function detectHeadingLevel({ text, outlineLevel = null, styleName = '', 
 }
 
 /**
- * Normalize a parsed table into deterministic 2D grid + cell span metadata + GFM Markdown.
- * Preserves merged cell semantics (colSpan/rowSpan) in both structured JSON and GFM representation.
+ * Render lossless HTML table preserving exact colspan/rowspan coordinates.
  */
-export function buildStructuredTable({ tableId, sectionIndex, pageEstimate, caption = null, rowCount, colCount, cells = [] }) {
+function renderHtmlTable({ caption, maxRow, maxCol, normalizedCells }) {
+  const cellMap = new Map();
+  const covered = new Set();
+
+  for (const cell of normalizedCells) {
+    const key = `${cell.row}:${cell.col}`;
+    if (!cellMap.has(key)) {
+      cellMap.set(key, cell);
+      for (let r = cell.row; r < Math.min(maxRow, cell.row + cell.rowSpan); r++) {
+        for (let c = cell.col; c < Math.min(maxCol, cell.col + cell.colSpan); c++) {
+          if (r !== cell.row || c !== cell.col) {
+            covered.add(`${r}:${c}`);
+          }
+        }
+      }
+    }
+  }
+
+  const lines = ['<table>'];
+  if (caption) {
+    lines.push(`  <caption>${escapeHtml(caption)}</caption>`);
+  }
+
+  // Expand thead row boundary so no rowspan ever crosses <thead> -> <tbody>
+  let headerRowCount = 1;
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const cell of normalizedCells) {
+      if (cell.row < headerRowCount && cell.row + cell.rowSpan > headerRowCount) {
+        headerRowCount = Math.min(maxRow, cell.row + cell.rowSpan);
+        expanded = true;
+      }
+    }
+  }
+  const hasSeparateTbody = headerRowCount < maxRow;
+
+  for (let r = 0; r < maxRow; r++) {
+    const isHeaderRow = r < headerRowCount && (hasSeparateTbody || r === 0);
+    if (hasSeparateTbody) {
+      if (r === 0) lines.push('  <thead>');
+      if (r === headerRowCount) lines.push('  <tbody>');
+    } else if (r === 0) {
+      lines.push('  <tbody>');
+    }
+    lines.push('    <tr>');
+    for (let c = 0; c < maxCol; c++) {
+      const key = `${r}:${c}`;
+      if (covered.has(key)) continue;
+      const cell = cellMap.get(key);
+      const tag = isHeaderRow ? 'th' : 'td';
+      const attrs = [];
+      if (cell && cell.colSpan > 1) attrs.push(`colspan="${cell.colSpan}"`);
+      if (cell && cell.rowSpan > 1) attrs.push(`rowspan="${cell.rowSpan}"`);
+      const attrStr = attrs.length > 0 ? ` ${attrs.join(' ')}` : '';
+      const content = escapeHtml(cell ? cell.text : '').replace(/\n/g, '<br>');
+      lines.push(`      <${tag}${attrStr}>${content}</${tag}>`);
+    }
+    lines.push('    </tr>');
+    if (hasSeparateTbody && r === headerRowCount - 1) lines.push('  </thead>');
+  }
+
+  lines.push('  </tbody>');
+  lines.push('</table>');
+  return lines.join('\n');
+}
+
+/**
+ * Normalize a parsed table into deterministic 2D grid + cell span metadata + GFM Markdown + HTML + CSV.
+ * Preserves merged cell semantics (colSpan/rowSpan) across JSON, HTML, CSV, and GFM Markdown.
+ */
+export function buildStructuredTable({
+  tableId,
+  sectionIndex,
+  pageEstimate,
+  caption = null,
+  rowCount,
+  colCount,
+  cells = [],
+  parentTableId = null,
+  isNested = false,
+}) {
   // Determine actual dimensions from cells if needed
   let maxRow = Number(rowCount) || 0;
   let maxCol = Number(colCount) || 0;
@@ -68,6 +165,7 @@ export function buildStructuredTable({ tableId, sectionIndex, pageEstimate, capt
       sectionIndex,
       pageEstimate,
       caption,
+      ...(parentTableId ? { parentTableId, isNested: true } : { isNested: Boolean(isNested) }),
       rowCount: 0,
       colCount: 0,
       hasMergedCells: false,
@@ -75,6 +173,8 @@ export function buildStructuredTable({ tableId, sectionIndex, pageEstimate, capt
       rows: [],
       cells: [],
       markdown: '',
+      html: '',
+      csv: '',
     };
   }
 
@@ -118,11 +218,15 @@ export function buildStructuredTable({ tableId, sectionIndex, pageEstimate, capt
     mdLines.push(`| ${row.map(escMd).join(' | ')} |`);
   }
 
+  const html = renderHtmlTable({ caption, maxRow, maxCol, normalizedCells });
+  const csvLines = cleanGrid.map((r) => r.map(escapeCsvCell).join(','));
+
   return {
     tableId,
     sectionIndex,
     pageEstimate,
     caption: caption || null,
+    ...(parentTableId ? { parentTableId, isNested: true } : { isNested: Boolean(isNested) }),
     rowCount: maxRow,
     colCount: maxCol,
     hasMergedCells,
@@ -130,6 +234,8 @@ export function buildStructuredTable({ tableId, sectionIndex, pageEstimate, capt
     rows: dataRows,
     cells: normalizedCells,
     markdown: mdLines.join('\n'),
+    html,
+    csv: csvLines.join('\n'),
   };
 }
 

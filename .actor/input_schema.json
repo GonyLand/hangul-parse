@@ -1,19 +1,19 @@
 {
-  "title": "HangulParse Input",
-  "description": "Upload a .hwp/.hwpx file directly, paste a public HTTPS URL, or click Start right away to test a built-in Korean sample (no document event; Apify start or usage charges may apply).",
+  "title": "HangulParse v2.0 Input",
+  "description": "Upload a .hwp/.hwpx/.pdf/.docx/.xlsx file directly, paste a public HTTPS URL, or click Start right away to test a built-in Korean sample (no document event; Apify start or usage charges may apply).",
   "type": "object",
   "schemaVersion": 1,
   "properties": {
     "fileUrl": {
-      "title": "Upload .hwp / .hwpx File",
+      "title": "Upload .hwp / .hwpx / .pdf / .docx / .xlsx File",
       "type": "string",
-      "description": "Drag and drop or select a .hwp or .hwpx file (up to 50MB). Apify uploads it to Key-Value Store (retention follows your Apify storage settings) and passes a secure HTTPS URL.",
+      "description": "Drag and drop or select a .hwp (including ViewText distribution HWP), .hwpx, .pdf, .docx, or .xlsx file (up to 50MB).",
       "editor": "fileupload"
     },
     "url": {
-      "title": "Document HTTPS URL (.hwp / .hwpx)",
+      "title": "Document HTTPS URL (.hwp / .hwpx / .pdf / .docx / .xlsx)",
       "type": "string",
-      "description": "Optional public HTTPS URL of a .hwp or .hwpx document (up to 50MB, DNS-pinned SSRF protection enabled).",
+      "description": "Optional public HTTPS URL of a Korean or Office document (up to 50MB, DNS-pinned SSRF protection enabled).",
       "editor": "textfield"
     },
     "sampleId": {
@@ -33,13 +33,33 @@
       "default": "extract_for_rag",
       "prefill": "extract_for_rag",
       "editor": "select",
-      "sectionCaption": "Output & Advanced Options",
-      "sectionDescription": "Optional tuning for RAG chunking, base64 payloads, and multi-document batches."
+      "sectionCaption": "Output, Table & RAG Options",
+      "sectionDescription": "Control table formatting (Markdown / lossless HTML colspan+rowspan / both), atomic table chunks, and batch extraction."
+    },
+    "tableFormat": {
+      "title": "Table Format in Markdown Output",
+      "type": "string",
+      "description": "Choose 'markdown' (GFM), 'html' (lossless <table> with exact colspan/rowspan for complex Korean gov forms), or 'both'. Structured tables[] always includes markdown, html, and csv.",
+      "enum": ["markdown", "html", "both"],
+      "default": "markdown",
+      "editor": "select"
+    },
+    "splitTablesAsChunks": {
+      "title": "Emit Tables as Independent RAG Chunks",
+      "type": "boolean",
+      "description": "When enabled, each table is emitted as its own dedicated RAG chunk (chunkKind='table') with heading breadcrumb so retrieval stays clean.",
+      "default": false
+    },
+    "includeHeadersFooters": {
+      "title": "Include Headers & Footers in Body",
+      "type": "boolean",
+      "description": "Include document header/footer text in Markdown body (headers & footers are always returned in headers_footers metadata).",
+      "default": false
     },
     "base64": {
       "title": "Document Base64 Payload (Optional)",
       "type": "string",
-      "description": "Base64-encoded document (up to 50MB) for programmatic callers. Apify may retain Actor inputs and outputs according to its storage policy.",
+      "description": "Base64-encoded document (up to 50MB) for programmatic callers.",
       "editor": "textarea"
     },
     "documents": {
@@ -73,7 +93,7 @@
     "engine": {
       "title": "Parser Engine",
       "type": "string",
-      "description": "'auto' uses ultra-fast native HWPX/HWP5 parser with automatic LibreOffice+H2Orestart fallback for legacy HWP 3.0/Office.",
+      "description": "'auto' uses ultra-fast native HWPX/HWP5(ViewText)/DOCX/XLSX/PDF parser with LibreOffice+H2Orestart fallback for legacy HWP 3.0/ODT.",
       "enum": ["auto", "native", "libreoffice"],
       "default": "auto",
       "editor": "select"

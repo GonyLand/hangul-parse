@@ -1,4 +1,4 @@
-// @summary: Native KS X 6101 (OWPML) HWPX parser preserving headings, merged-cell tables, footnotes, and section provenance | last-verified: 2026-12-08
+// @summary: Native KS X 6101 (OWPML) HWPX parser preserving headings, recursive nested & merged-cell tables, equations, hyperlinks, textboxes, footnotes, and headers/footers | last-verified: 2026-12-15
 import { readZip } from './zip.mjs';
 import { parseXml, findAllByLocal, findFirstByLocal, getTextContent } from './xml.mjs';
 import { normalizeText, detectHeadingLevel, buildStructuredTable } from './markdown-utils.mjs';
@@ -46,7 +46,7 @@ function parseHeaderStyles(headerXmlStr) {
 }
 
 function parseHpfMetadata(hpfXmlStr) {
-  const meta = { title: null, author: null, created: null, modified: null };
+  const meta = { title: null, subject: null, author: null, keywords: null, created: null, modified: null };
   if (!hpfXmlStr) return meta;
   const doc = parseXml(hpfXmlStr);
   const metaNode = findFirstByLocal(doc, 'metadata');
@@ -60,87 +60,47 @@ function parseHpfMetadata(hpfXmlStr) {
     const val = normalizeText(getTextContent(m));
     if (!val) continue;
     if (name === 'creator' || name === 'author') meta.author = val;
+    if (name === 'subject') meta.subject = val;
+    if (name === 'keyword' || name === 'keywords') meta.keywords = val;
     if (name === 'createddate' || name === 'created') meta.created = val;
     if (name === 'modifieddate' || name === 'modified') meta.modified = val;
   }
   return meta;
 }
 
-function extractParagraphTextAndNotes(pNode, footnotes, sectionIndex, pageEstimate) {
-  const parts = [];
-  let dominantCharPrId = null;
-
+/**
+ * Find direct top-level `tbl` descendants of a node WITHOUT descending inside another `tbl`.
+ */
+function findDirectTables(rootNode) {
+  const found = [];
   function walk(node) {
-    if (!node) return;
-    if (node.local === '#text') {
-      return;
-    }
-    if (node.local === 'tbl') {
-      // Tables inside paragraphs are extracted separately as structured blocks
-      return;
-    }
-    if (node.local === 'footNote' || node.local === 'endNote') {
-      const noteText = normalizeText(
-        findAllByLocal(node, 'p')
-          .map((np) => extractPlainTextFromP(np))
-          .filter(Boolean)
-          .join(' ')
-      );
-      if (noteText) {
-        const noteId = `fn-${footnotes.length + 1}`;
-        footnotes.push({
-          id: noteId,
-          kind: node.local === 'endNote' ? 'endnote' : 'footnote',
-          sectionIndex,
-          pageEstimate,
-          text: noteText,
-        });
-        parts.push(`[^${footnotes.length}]`);
+    if (!node || !node.children) return;
+    for (const ch of node.children) {
+      if (ch.local === 'tbl') {
+        found.push(ch);
+      } else {
+        walk(ch);
       }
-      return;
-    }
-    if (node.local === 'header' || node.local === 'footer') {
-      return;
-    }
-    if (node.local === 'run') {
-      if (dominantCharPrId === null && node.attrs.charPrIDRef !== undefined) {
-        dominantCharPrId = String(node.attrs.charPrIDRef);
-      }
-    }
-    if (node.local === 't') {
-      for (const ch of node.children) {
-        if (ch.local === '#text') parts.push(ch.text);
-        else if (ch.local === 'lineBreak') parts.push('\n');
-        else if (ch.local === 'tab') parts.push('\t');
-        else if (ch.local === 'fwSpace' || ch.local === 'nbSpace') parts.push(' ');
-        else parts.push(getTextContent(ch));
-      }
-      return;
-    }
-    if (node.local === 'lineBreak') {
-      parts.push('\n');
-      return;
-    }
-    if (node.local === 'tab') {
-      parts.push('\t');
-      return;
-    }
-    for (const ch of node.children || []) {
-      walk(ch);
     }
   }
-
-  walk(pNode);
-  return {
-    text: normalizeText(parts.join('')),
-    charPrIDRef: dominantCharPrId,
-  };
+  walk(rootNode);
+  return found;
 }
 
-function extractPlainTextFromP(pNode) {
+function extractPlainTextFromP(pNode, equations = null, sectionIndex = 0, pageEstimate = 1) {
   const parts = [];
   function walk(node) {
     if (!node) return;
+    if (node.local === 'tbl') return;
+    if (node.local === 'equation') {
+      const scriptNode = findFirstByLocal(node, 'script');
+      const script = normalizeText(scriptNode ? getTextContent(scriptNode) : getTextContent(node));
+      if (script) {
+        if (equations) equations.push({ id: `eq-${equations.length + 1}`, script, sectionIndex, pageEstimate });
+        parts.push(`$${script}$`);
+      }
+      return;
+    }
     if (node.local === 't') {
       for (const ch of node.children) {
         if (ch.local === '#text') parts.push(ch.text);
@@ -161,12 +121,157 @@ function extractPlainTextFromP(pNode) {
   return normalizeText(parts.join(''));
 }
 
-function extractTableNode(tblNode, { tableIndex, sectionIndex, pageEstimate }) {
+function extractParagraphTextAndNotes(pNode, { footnotes, equations, links, headersFooters, includeHeadersFooters, sectionIndex, pageEstimate }) {
+  const parts = [];
+  let dominantCharPrId = null;
+  let activeHyperlinkUrl = null;
+  let activeHyperlinkParts = [];
+
+  const pushText = (s) => {
+    if (activeHyperlinkUrl) activeHyperlinkParts.push(s);
+    else parts.push(s);
+  };
+
+  function walk(node) {
+    if (!node) return;
+    if (node.local === '#text') return;
+    if (node.local === 'tbl') return;
+
+    if (node.local === 'footNote' || node.local === 'endNote') {
+      const noteText = normalizeText(
+        findAllByLocal(node, 'p')
+          .map((np) => extractPlainTextFromP(np, equations, sectionIndex, pageEstimate))
+          .filter(Boolean)
+          .join(' ')
+      );
+      if (noteText) {
+        const noteId = `fn-${footnotes.length + 1}`;
+        footnotes.push({
+          id: noteId,
+          kind: node.local === 'endNote' ? 'endnote' : 'footnote',
+          sectionIndex,
+          pageEstimate,
+          text: noteText,
+        });
+        pushText(`[^${footnotes.length}]`);
+      }
+      return;
+    }
+
+    if (node.local === 'header' || node.local === 'footer') {
+      const hfText = normalizeText(
+        findAllByLocal(node, 'p')
+          .map((np) => extractPlainTextFromP(np))
+          .filter(Boolean)
+          .join(' ')
+      );
+      if (hfText) {
+        if (node.local === 'header') headersFooters.headers.push(hfText);
+        else headersFooters.footers.push(hfText);
+        if (includeHeadersFooters) {
+          pushText(`[${node.local.toUpperCase()}] ${hfText}`);
+        }
+      }
+      return;
+    }
+
+    if (node.local === 'equation') {
+      const scriptNode = findFirstByLocal(node, 'script');
+      const script = normalizeText(scriptNode ? getTextContent(scriptNode) : getTextContent(node));
+      if (script) {
+        equations.push({ id: `eq-${equations.length + 1}`, script, sectionIndex, pageEstimate });
+        pushText(`$${script}$`);
+      }
+      return;
+    }
+
+    if (node.local === 'fieldBegin' && String(node.attrs.type || '').toUpperCase() === 'HYPERLINK') {
+      const params = findAllByLocal(node, 'stringParam');
+      const pathParam = params.find((p) => /^(path|command|url)$/i.test(p.attrs.name || ''));
+      const rawUrl = pathParam ? normalizeText(getTextContent(pathParam)) : '';
+      const m = /https?:\/\/[^\s;"'<>|]+/i.exec(rawUrl);
+      if (m) {
+        activeHyperlinkUrl = m[0].replace(/\\;.*$/, '');
+        activeHyperlinkParts = [];
+      }
+      return;
+    }
+
+    if (node.local === 'fieldEnd' && activeHyperlinkUrl) {
+      const label = normalizeText(activeHyperlinkParts.join(''));
+      links.push({ text: label || activeHyperlinkUrl, url: activeHyperlinkUrl, sectionIndex, pageEstimate });
+      parts.push(label ? `[${label}](${activeHyperlinkUrl})` : activeHyperlinkUrl);
+      activeHyperlinkUrl = null;
+      activeHyperlinkParts = [];
+      return;
+    }
+
+    // TextBoxes / callout shapes (hp:drawText -> hp:subList -> hp:p)
+    if (node.local === 'drawText') {
+      const boxParas = findAllByLocal(node, 'p')
+        .map((bp) => extractPlainTextFromP(bp, equations, sectionIndex, pageEstimate))
+        .filter(Boolean);
+      if (boxParas.length > 0) {
+        pushText(boxParas.join('\n'));
+      }
+      return;
+    }
+
+    if (node.local === 'run') {
+      if (dominantCharPrId === null && node.attrs.charPrIDRef !== undefined) {
+        dominantCharPrId = String(node.attrs.charPrIDRef);
+      }
+    }
+
+    if (node.local === 't') {
+      for (const ch of node.children) {
+        if (ch.local === '#text') pushText(ch.text);
+        else if (ch.local === 'lineBreak') pushText('\n');
+        else if (ch.local === 'tab') pushText('\t');
+        else if (ch.local === 'fwSpace' || ch.local === 'nbSpace') pushText(' ');
+        else pushText(getTextContent(ch));
+      }
+      return;
+    }
+
+    if (node.local === 'lineBreak') {
+      pushText('\n');
+      return;
+    }
+    if (node.local === 'tab') {
+      pushText('\t');
+      return;
+    }
+
+    for (const ch of node.children || []) {
+      walk(ch);
+    }
+  }
+
+  walk(pNode);
+
+  // Flush unclosed hyperlink if fieldEnd was in a sibling paragraph
+  if (activeHyperlinkUrl) {
+    const label = normalizeText(activeHyperlinkParts.join(''));
+    links.push({ text: label || activeHyperlinkUrl, url: activeHyperlinkUrl, sectionIndex, pageEstimate });
+    parts.push(label ? `[${label}](${activeHyperlinkUrl})` : activeHyperlinkUrl);
+  }
+
+  return {
+    text: normalizeText(parts.join('')),
+    charPrIDRef: dominantCharPrId,
+  };
+}
+
+function extractTableNode(tblNode, { tableSeqRef, tablesOut, equations, sectionIndex, pageEstimate, parentTableId = null }) {
+  tableSeqRef.count += 1;
+  const currentTableId = `tbl-${tableSeqRef.count}`;
+
   const rowCount = Number(tblNode.attrs.rowCnt || 0);
   const colCount = Number(tblNode.attrs.colCnt || 0);
   const captionNode = findFirstByLocal(tblNode, 'caption');
   const caption = captionNode
-    ? normalizeText(findAllByLocal(captionNode, 'p').map(extractPlainTextFromP).filter(Boolean).join(' '))
+    ? normalizeText(findAllByLocal(captionNode, 'p').map((p) => extractPlainTextFromP(p)).filter(Boolean).join(' '))
     : null;
 
   const cells = [];
@@ -185,10 +290,31 @@ function extractTableNode(tblNode, { tableIndex, sectionIndex, pageEstimate }) {
       const rowSpan = spanNode && spanNode.attrs.rowSpan !== undefined ? Number(spanNode.attrs.rowSpan) : 1;
 
       const subList = findFirstByLocal(tc, 'subList') || tc;
-      const cellParagraphs = (subList.children || [])
-        .filter((c) => c.local === 'p')
-        .map(extractPlainTextFromP)
-        .filter(Boolean);
+      const cellParagraphs = [];
+
+      for (const ch of (subList.children || [])) {
+        if (ch.local !== 'p') continue;
+        const pText = extractPlainTextFromP(ch, equations, sectionIndex, pageEstimate);
+        if (pText) cellParagraphs.push(pText);
+
+        // Recursively extract nested tables inside this cell!
+        const childTables = findDirectTables(ch);
+        for (const nestedTbl of childTables) {
+          const nestedStruct = extractTableNode(nestedTbl, {
+            tableSeqRef,
+            tablesOut,
+            equations,
+            sectionIndex,
+            pageEstimate,
+            parentTableId: currentTableId,
+          });
+          if (nestedStruct.rowCount > 0) {
+            tablesOut.push(nestedStruct);
+            const summary = nestedStruct.headers.filter(Boolean).slice(0, 4).join(' | ');
+            cellParagraphs.push(`[Nested Table ${nestedStruct.tableId}: ${summary || `${nestedStruct.rowCount}x${nestedStruct.colCount}`}]`);
+          }
+        }
+      }
 
       cells.push({
         row,
@@ -203,20 +329,22 @@ function extractTableNode(tblNode, { tableIndex, sectionIndex, pageEstimate }) {
   }
 
   return buildStructuredTable({
-    tableId: `tbl-${tableIndex}`,
+    tableId: currentTableId,
     sectionIndex,
     pageEstimate,
     caption,
     rowCount,
     colCount,
     cells,
+    parentTableId,
+    isNested: Boolean(parentTableId),
   });
 }
 
 /**
- * Parse a KS X 6101 / OWPML HWPX buffer into structured blocks, tables, footnotes, and metadata.
+ * Parse a KS X 6101 / OWPML HWPX buffer into structured blocks, tables (including nested), footnotes, equations, links, and metadata.
  */
-export function parseHwpxBuffer(buf) {
+export function parseHwpxBuffer(buf, { includeHeadersFooters = false } = {}) {
   const zipFiles = readZip(buf);
 
   const warnings = [];
@@ -239,14 +367,9 @@ export function parseHwpxBuffer(buf) {
     }
   }
 
-  // Locate Contents/section*.xml in natural order
   const sectionNames = [...zipFiles.keys()]
     .filter((k) => /^Contents\/section\d+\.xml$/i.test(k))
-    .sort((a, b) => {
-      const na = Number(/section(\d+)/i.exec(a)?.[1] || 0);
-      const nb = Number(/section(\d+)/i.exec(b)?.[1] || 0);
-      return na - nb;
-    });
+    .sort((a, b) => Number(/section(\d+)/i.exec(a)?.[1] || 0) - Number(/section(\d+)/i.exec(b)?.[1] || 0));
 
   if (sectionNames.length === 0) {
     throw new Error('HWPX_NO_SECTIONS_FOUND');
@@ -255,6 +378,10 @@ export function parseHwpxBuffer(buf) {
   const blocks = [];
   const tables = [];
   const footnotes = [];
+  const equations = [];
+  const links = [];
+  const headersFooters = { headers: [], footers: [] };
+  const tableSeqRef = { count: 0 };
   let pageEstimate = 1;
   let paragraphCount = 0;
 
@@ -264,7 +391,6 @@ export function parseHwpxBuffer(buf) {
     const secDoc = parseXml(secXml);
     const secRoot = findFirstByLocal(secDoc, 'sec') || secDoc;
 
-    // Traverse top-level paragraphs in document order
     const topParagraphs = (secRoot.children || []).filter((c) => c.local === 'p');
 
     for (const pNode of topParagraphs) {
@@ -281,7 +407,16 @@ export function parseHwpxBuffer(buf) {
           ? styleInfo.paraProps.get(styleObj.paraPrIDRef)
           : null;
 
-      const { text, charPrIDRef } = extractParagraphTextAndNotes(pNode, footnotes, sIdx, pageEstimate);
+      const { text, charPrIDRef } = extractParagraphTextAndNotes(pNode, {
+        footnotes,
+        equations,
+        links,
+        headersFooters,
+        includeHeadersFooters,
+        sectionIndex: sIdx,
+        pageEstimate,
+      });
+
       const cpObj = charPrIDRef
         ? styleInfo.charProps.get(charPrIDRef)
         : styleObj?.charPrIDRef
@@ -299,31 +434,24 @@ export function parseHwpxBuffer(buf) {
         });
 
         if (level) {
-          blocks.push({
-            type: 'heading',
-            level,
-            text,
-            sectionIndex: sIdx,
-            pageEstimate,
-          });
+          blocks.push({ type: 'heading', level, text, sectionIndex: sIdx, pageEstimate });
         } else {
-          blocks.push({
-            type: 'paragraph',
-            text,
-            sectionIndex: sIdx,
-            pageEstimate,
-          });
+          blocks.push({ type: 'paragraph', text, sectionIndex: sIdx, pageEstimate });
         }
       }
 
-      // Extract tables anchored inside this paragraph (standard OWPML puts hp:tbl inside hp:run)
-      const nestedTables = findAllByLocal(pNode, 'tbl');
-      for (const tblNode of nestedTables) {
+      // Extract ONLY direct tables inside this paragraph (nested tables are extracted recursively inside extractTableNode!)
+      const directTables = findDirectTables(pNode);
+      for (const tblNode of directTables) {
+        const nestedBefore = tables.length;
         const structured = extractTableNode(tblNode, {
-          tableIndex: tables.length + 1,
+          tableSeqRef,
+          tablesOut: tables,
+          equations,
           sectionIndex: sIdx,
           pageEstimate,
         });
+        const nestedAdded = tables.slice(nestedBefore);
         if (structured.rowCount > 0) {
           tables.push(structured);
           blocks.push({
@@ -333,12 +461,21 @@ export function parseHwpxBuffer(buf) {
             sectionIndex: sIdx,
             pageEstimate,
           });
+          // Emit nested tables as blocks after parent so Markdown & RAG preserve all nested rows + tableIds
+          for (const nestedStruct of nestedAdded) {
+            blocks.push({
+              type: 'table',
+              tableId: nestedStruct.tableId,
+              table: nestedStruct,
+              sectionIndex: sIdx,
+              pageEstimate,
+            });
+          }
         }
       }
     }
   }
 
-  // Fallback to Preview/PrvText.txt if body XML had no extractable text
   if (blocks.length === 0 && zipFiles.has('Preview/PrvText.txt')) {
     const prv = normalizeText(zipFiles.get('Preview/PrvText.txt').toString('utf8'));
     if (prv) {
@@ -348,13 +485,12 @@ export function parseHwpxBuffer(buf) {
     }
   }
 
-  // Estimate page count conservatively if no explicit pageBreaks were recorded
   const totalChars = blocks.reduce((acc, b) => acc + (b.type === 'table' ? b.table.markdown.length : (b.text?.length || 0)), 0);
   const heuristicPages = Math.max(1, Math.ceil(totalChars / 1800));
   const finalPageCount = Math.max(pageEstimate, heuristicPages);
 
   return {
-    parser: 'hangulparse-native-hwpx@1.0.0',
+    parser: 'hangulparse-native-hwpx@2.0.0',
     format: 'hwpx',
     mimeType: 'application/hwp+zip',
     pageCount: finalPageCount,
@@ -366,9 +502,14 @@ export function parseHwpxBuffer(buf) {
       tableCount: tables.length,
       paragraphCount,
       footnoteCount: footnotes.length,
+      equationCount: equations.length,
+      linkCount: links.length,
     },
     blocks,
     tables,
     footnotes,
+    equations,
+    links,
+    headersFooters,
   };
 }

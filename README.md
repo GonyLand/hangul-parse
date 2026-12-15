@@ -1,17 +1,16 @@
-# HangulParse — Korean HWP / HWPX to RAG Markdown, Tables & Provenance JSON
+# HangulParse v2.0 — Korean HWP / HWPX / PDF / DOCX / XLSX to RAG Markdown, HTML/CSV Tables & Provenance JSON
 
-> Successful document parsing costs $0.02 per document on Apify; estimated pages have no extra charge. Built-in samples and failed parses have no document event. Supports direct file upload in Apify Console, public HTTPS URLs (DNS-pinned SSRF protection), Base64 payloads, and Remote MCP. Apify Actor runs store input and output in platform storage; consult Apify's retention settings before submitting sensitive documents. Requests can incur platform start or usage charges. The hosted deployment may run a different version.
+> Successful document parsing costs $0.02 per document on Apify (with Bronze/Silver/Gold Store tier discounts); estimated pages have no extra charge. Built-in samples and failed parses have no document event. Supports direct file upload in Apify Console, public HTTPS URLs (DNS-pinned SSRF protection), Base64 payloads, and Remote MCP. Apify Actor runs store input and output in platform storage; consult Apify's retention settings before submitting sensitive documents. Requests can incur platform start or usage charges.
 
-**Deterministic Korean public-document parser for AI agents, RAG pipelines, MCP clients, and Apify Pay-Per-Event automation.**
+**Deterministic Korean public & business document parser (`.hwp` including ViewText distribution HWP, `.hwpx`, `.pdf`, `.docx`, `.xlsx`) for AI agents, RAG pipelines, MCP clients, and Apify Pay-Per-Event automation.**
 
 > **Hosted API & Remote MCP**: [Apify Store](https://apify.com/kordata-labs/hangul-parse). Platform charges and deployment version are shown on Apify.
 
-- **Native HWPX (KS X 6101 / OWPML) & HWP 5.0 (OLE2/CFBF) Engine**: Zero external runtime dependencies, **1ms median / 2ms p95** native extraction speed.
-- **Merged-Cell Table Preservation (`colSpan` / `rowSpan`)**: Reconstructs complex Korean government budget & bid tables into both clean GitHub-Flavored Markdown and structured cell-coordinate JSON.
-- **Table-Safe RAG Chunks with Provenance**: Splits documents into chunks carrying deterministic `chunkId`, `headingPath` breadcrumb, `pageStart`/`pageEnd`, `tableIds`, and Korean-aware token estimates. Large tables repeat column headers across split chunks — never broken mid-row.
-- **Optional LibreOffice + H2Orestart v0.8.0 Container Fallback**: Included in `Dockerfile` (MPL-2.0 + Nanum OFL-1.1 fonts) for legacy HWP 3.0 and Office formats.
-- **Privacy**: Parsing uses memory and fallback uses temporary files. Apify Actor inputs and dataset outputs may persist in platform storage.
-- **Pay-Per-Event**: Successful documents incur one $0.02 event; estimated pages have no extra charge. Samples and failed parses do not trigger document events. Apify may charge separately for platform usage or starts.
+- **Native HWPX (KS X 6101 / OWPML) & HWP 5.0 (OLE2/CFBF + ViewText AES-128-ECB Distribution Decryption)**: Decrypts Korean government read-only distribution HWP (`ViewText/Section*`) natively, extracts `\x05HwpSummaryInformation` metadata (`title`, `author`, `subject`, `keywords`, `created`, `modified`), equations (`$...$`), hyperlinks, textboxes, and headers/footers at **1ms median / 3ms p95** speed.
+- **Nested & Merged-Cell Table Preservation (`colSpan` / `rowSpan`)**: Stack-based HWP5 & recursive HWPX nested table handling; outputs every table in **GFM Markdown, lossless HTML `<table>` (`colspan`/`rowspan`), and RFC-4180 CSV** — plus downloadable `EXTRACTED.md` and `TABLES.json` Key-Value Store artifacts.
+- **Multi-Format Korean Public Attachment Support**: Native zero-dependency `.docx` and `.xlsx` parsers + `poppler-utils` (`pdftotext -layout` / `pdfinfo`) & pure-Node PDF extraction + LibreOffice/H2Orestart fallback for legacy HWP 3.0 / ODT.
+- **Table-Safe RAG Chunks with Provenance & Independent Table Chunks**: Supports `splitTablesAsChunks: true` (dedicated `chunkKind: "table"` chunks with `[Chapter > Section]` breadcrumbs), deterministic `chunkId`, `pageStart`/`pageEnd`, `tableIds`, and Korean-aware token estimates.
+- **Pay-Per-Event + Store Discounts**: Successful documents incur one $0.02 event (up to 30% off on Apify paid tiers); estimated pages have no extra charge. Samples and failed parses trigger $0 document events.
 
 ---
 

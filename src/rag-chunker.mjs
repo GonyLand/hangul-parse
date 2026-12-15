@@ -1,11 +1,23 @@
-// @summary: Deterministic Markdown renderer, heading tree builder, and provenance-preserving RAG chunker | last-verified: 2026-12-08
+// @summary: Deterministic Markdown/HTML table renderer, heading tree builder, and provenance-preserving RAG chunker with independent table chunks | last-verified: 2026-12-15
 import crypto from 'node:crypto';
 import { estimateKoreanAwareTokens } from './markdown-utils.mjs';
 
+function formatTableBlock(table, tableFormat = 'markdown') {
+  if (!table) return '';
+  if (tableFormat === 'html') return table.html || table.markdown || '';
+  if (tableFormat === 'both') {
+    const parts = [];
+    if (table.markdown) parts.push(table.markdown);
+    if (table.html) parts.push(table.html);
+    return parts.join('\n\n');
+  }
+  return table.markdown || '';
+}
+
 /**
- * Render parsed blocks + footnotes into clean Markdown and build a hierarchical heading tree.
+ * Render parsed blocks + footnotes into clean Markdown (with markdown/html/both table mode) and build a hierarchical heading tree.
  */
-export function renderMarkdownAndTree(blocks = [], footnotes = []) {
+export function renderMarkdownAndTree(blocks = [], footnotes = [], { tableFormat = 'markdown' } = {}) {
   const mdParts = [];
   const headingTree = [];
 
@@ -23,9 +35,8 @@ export function renderMarkdownAndTree(blocks = [], footnotes = []) {
         blockIndex: i,
       });
     } else if (b.type === 'table') {
-      if (b.table?.markdown) {
-        mdParts.push(b.table.markdown);
-      }
+      const rendered = formatTableBlock(b.table, tableFormat);
+      if (rendered) mdParts.push(rendered);
     } else if (b.type === 'paragraph') {
       if (b.text) mdParts.push(b.text);
     }
@@ -75,7 +86,7 @@ function splitLargeTableMarkdown(tableMd, maxChunkChars) {
 }
 
 /**
- * Produce deterministic RAG chunks with heading breadcrumb provenance, page estimates, and table links.
+ * Produce deterministic RAG chunks with heading breadcrumb provenance, page estimates, table links, and optional independent table chunks.
  */
 export function buildRagChunks({
   blocks = [],
@@ -83,6 +94,8 @@ export function buildRagChunks({
   maxChunkChars = 1200,
   overlapChars = 150,
   includeHeadingBreadcrumb = true,
+  tableFormat = 'markdown',
+  splitTablesAsChunks = false,
 }) {
   const safeMax = Math.max(300, Math.min(16000, Number(maxChunkChars) || 1200));
   const safeOverlap = Math.max(0, Math.min(Math.floor(safeMax / 3), Number(overlapChars) || 0));
@@ -114,6 +127,7 @@ export function buildRagChunks({
     const content = `${breadcrumb}${body}`;
 
     rawChunks.push({
+      chunkKind: bufBlockTypes.size === 1 && bufBlockTypes.has('table') ? 'table' : 'text',
       headingPath: [...bufHeadingPath],
       sectionIndex: bufSection,
       pageStart: bufPageStart,
@@ -142,7 +156,6 @@ export function buildRagChunks({
     const page = b.pageEstimate ?? 1;
 
     if (b.type === 'heading') {
-      // Flush current chunk when a major heading starts and buffer is non-trivial
       if (bufParts.length > 0 && currentBufLength() >= Math.floor(safeMax * 0.35)) {
         flush(false);
       }
@@ -164,9 +177,39 @@ export function buildRagChunks({
     }
 
     if (b.type === 'table') {
-      const md = b.table?.markdown || '';
-      if (!md) continue;
-      const segments = splitLargeTableMarkdown(md, safeMax);
+      const segments = [];
+      if (tableFormat === 'html') {
+        if (b.table?.html) segments.push(b.table.html);
+        else if (b.table?.markdown) segments.push(...splitLargeTableMarkdown(b.table.markdown, safeMax));
+      } else if (tableFormat === 'both') {
+        // Split only Markdown by rows; keep HTML as one complete atomic table so <table> is never severed!
+        if (b.table?.markdown) segments.push(...splitLargeTableMarkdown(b.table.markdown, safeMax));
+        if (b.table?.html) segments.push(b.table.html);
+      } else {
+        if (b.table?.markdown) segments.push(...splitLargeTableMarkdown(b.table.markdown, safeMax));
+      }
+      if (segments.length === 0) continue;
+
+      if (splitTablesAsChunks) {
+        // Flush any preceding text chunk so each table gets its own clean, dedicated RAG chunk(s)
+        flush(false);
+        const hPath = headingStack.map((h) => h.title);
+        for (const seg of segments) {
+          const breadcrumb = includeHeadingBreadcrumb && hPath.length > 0 ? `[${hPath.join(' > ')}]\n\n` : '';
+          rawChunks.push({
+            chunkKind: 'table',
+            headingPath: [...hPath],
+            sectionIndex: sec,
+            pageStart: page,
+            pageEnd: page,
+            blockTypes: ['table'],
+            tableIds: [b.tableId],
+            content: `${breadcrumb}${seg}`,
+          });
+        }
+        continue;
+      }
+
       for (const seg of segments) {
         if (bufParts.length > 0 && currentBufLength() + seg.length + 2 > safeMax) {
           flush(false);
@@ -216,6 +259,7 @@ export function buildRagChunks({
       .slice(0, 16),
     chunkIndex: idx,
     totalChunks,
+    chunkKind: c.chunkKind,
     headingPath: c.headingPath,
     sectionIndex: c.sectionIndex,
     pageStart: c.pageStart,

@@ -10,8 +10,12 @@
       "elapsed_ms": { "type": "integer" },
       "chargeable": { "type": "boolean" },
       "parser": { "type": "string" },
+      "table_format": { "type": "string" },
       "source_file_hash": { "type": "string" },
-      "markdown": { "type": "string" }
+      "markdown": { "type": "string" },
+      "metadata": { "type": "object" },
+      "tables": { "type": "array" },
+      "chunks": { "type": "array" }
     }
   },
   "views": {
@@ -25,6 +29,7 @@
           "elapsed_ms",
           "chargeable",
           "parser",
+          "table_format",
           "markdown"
         ]
       },
@@ -37,7 +42,46 @@
           "elapsed_ms": { "label": "Latency (ms)", "format": "number" },
           "chargeable": { "label": "Billable", "format": "boolean" },
           "parser": { "label": "Parser", "format": "text" },
+          "table_format": { "label": "Table Format", "format": "text" },
           "markdown": { "label": "Extracted Markdown", "format": "text" }
+        }
+      }
+    },
+    "tables_metadata": {
+      "title": "Metadata & Structured Tables",
+      "transformation": {
+        "fields": [
+          "format",
+          "source_file_hash",
+          "metadata",
+          "tables"
+        ]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "format": { "label": "Format", "format": "text" },
+          "source_file_hash": { "label": "SHA-256 Hash", "format": "text" },
+          "metadata": { "label": "Document Metadata", "format": "object" },
+          "tables": { "label": "Tables (MD/HTML/CSV)", "format": "array" }
+        }
+      }
+    },
+    "rag_chunks": {
+      "title": "RAG Provenance Chunks",
+      "transformation": {
+        "fields": [
+          "format",
+          "page_count",
+          "chunks"
+        ]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "format": { "label": "Format", "format": "text" },
+          "page_count": { "label": "Pages", "format": "number" },
+          "chunks": { "label": "RAG Chunks", "format": "array" }
         }
       }
     }

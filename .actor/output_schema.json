@@ -1,11 +1,21 @@
 {
   "actorOutputSchemaVersion": 1,
-  "title": "HangulParse Extraction Results",
+  "title": "HangulParse v2.0 Extraction Results",
   "properties": {
     "results": {
       "type": "string",
-      "title": "Extracted Markdown, Tables, and RAG Chunks",
+      "title": "Extracted Documents Dataset (JSON)",
       "template": "{{links.apiDefaultDatasetUrl}}/items"
+    },
+    "extractedMarkdown": {
+      "type": "string",
+      "title": "Download Full Markdown (EXTRACTED.md)",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/EXTRACTED.md"
+    },
+    "extractedTables": {
+      "type": "string",
+      "title": "Download Structured Tables (TABLES.json — MD/HTML/CSV)",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/TABLES.json"
     }
   }
 }

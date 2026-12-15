@@ -10,7 +10,7 @@ test('HWPX native parser extracts headings, merged-cell tables (colSpan/rowSpan)
   const res = await extractForRag({ sampleId: 'gov-rfp-hwpx', maxChunkChars: 1200 });
   assert.equal(res.status, 'ok');
   assert.equal(res.format, 'hwpx');
-  assert.equal(res.parser, 'hangulparse-native-hwpx@1.0.0');
+  assert.equal(res.parser, 'hangulparse-native-hwpx@2.0.0');
   assert.equal(res.chargeable, false); // Built-in sample is always $0
   assert.equal(res.pricing_events.estimated_usd, 0);
   assert.equal(res.retention_policy, 'PROCESSING_EPHEMERAL_PLATFORM_STORAGE_MAY_APPLY');
@@ -59,7 +59,7 @@ test('HWP 5.0 binary (OLE2/CFBF + raw deflate) parser extracts Korean paragraphs
   const res = await extractForRag({ buffer: buf });
   assert.equal(res.status, 'ok');
   assert.equal(res.format, 'hwp');
-  assert.equal(res.parser, 'hangulparse-native-hwp5@1.0.0');
+  assert.equal(res.parser, 'hangulparse-native-hwp5@2.0.0');
   assert.equal(res.chargeable, true);
   assert.equal(res.pricing_events.document_parsed, 1);
   assert.equal(res.pricing_events.estimated_usd, 0.02);
