@@ -150,18 +150,56 @@ export async function runActorMain({ actor, registerProcessSignals = true, shutd
       }
     }
 
-    // Export downloadable KVS artifacts (EXTRACTED.md & TABLES.json)
+    // Export downloadable KVS artifacts (EXTRACTED.md & TABLES.json) with original batch indices & safe size sharding
     if (Actor && typeof Actor.setValue === 'function' && results.length > 0) {
-      const mdSections = results
-        .filter((r) => r.status === 'ok' && r.markdown)
-        .map((r, idx) => (results.length > 1 ? `<!-- Document #${idx + 1} (${r.format}) -->\n\n${r.markdown}` : r.markdown));
-      if (mdSections.length > 0) {
-        await Actor.setValue('EXTRACTED.md', mdSections.join('\n\n---\n\n'), { contentType: 'text/markdown; charset=utf-8' });
+      const MAX_KVS_RECORD_BYTES = 6 * 1024 * 1024; // stay safely below Apify PUT limit
+      try {
+        const mdSections = results
+          .map((r, origIdx) => ({ r, origIdx }))
+          .filter(({ r }) => r.status === 'ok' && r.markdown)
+          .map(({ r, origIdx }) => (results.length > 1 ? `<!-- Document #${origIdx + 1} (${r.format}) -->\n\n${r.markdown}` : r.markdown));
+        if (mdSections.length > 0) {
+          const fullMd = mdSections.join('\n\n---\n\n');
+          if (Buffer.byteLength(fullMd, 'utf8') <= MAX_KVS_RECORD_BYTES) {
+            await Actor.setValue('EXTRACTED.md', fullMd, { contentType: 'text/markdown; charset=utf-8' });
+          } else {
+            await Actor.setValue('EXTRACTED.md', fullMd.slice(0, MAX_KVS_RECORD_BYTES - 128) + '\n\n<!-- TRUNCATED: see dataset items for complete text -->', { contentType: 'text/markdown; charset=utf-8' });
+          }
+        }
+        const allTables = results.flatMap((r, docIdx) =>
+          (r.tables || []).map((t) => ({ documentIndex: docIdx, format: r.format, sourceFileHash: r.source_file_hash, ...t }))
+        );
+        const tablesJson = JSON.stringify(allTables);
+        if (Buffer.byteLength(tablesJson, 'utf8') <= MAX_KVS_RECORD_BYTES) {
+          await Actor.setValue('TABLES.json', allTables);
+        } else {
+          // Shard tables into bounded parts and write index in TABLES.json
+          const parts = [];
+          let chunk = [];
+          let chunkBytes = 2;
+          for (const tbl of allTables) {
+            const tb = Buffer.byteLength(JSON.stringify(tbl), 'utf8') + 1;
+            if (chunk.length > 0 && chunkBytes + tb > MAX_KVS_RECORD_BYTES) {
+              const partKey = `TABLES_PART_${parts.length + 1}.json`;
+              await Actor.setValue(partKey, chunk);
+              parts.push({ key: partKey, count: chunk.length });
+              chunk = [];
+              chunkBytes = 2;
+            }
+            chunk.push(tbl);
+            chunkBytes += tb;
+          }
+          if (chunk.length > 0) {
+            const partKey = `TABLES_PART_${parts.length + 1}.json`;
+            await Actor.setValue(partKey, chunk);
+            parts.push({ key: partKey, count: chunk.length });
+          }
+          await Actor.setValue('TABLES.json', { sharded: true, totalTables: allTables.length, parts });
+        }
+      } catch (artifactErr) {
+        // Never fail an already-billed extraction run due to optional KVS export limits
+        console.warn(JSON.stringify({ event: 'hangulparse_kvs_export_warning', message: artifactErr?.message || String(artifactErr) }));
       }
-      const allTables = results.flatMap((r, docIdx) =>
-        (r.tables || []).map((t) => ({ documentIndex: docIdx, format: r.format, sourceFileHash: r.source_file_hash, ...t }))
-      );
-      await Actor.setValue('TABLES.json', allTables);
     }
 
     if (!Actor) {

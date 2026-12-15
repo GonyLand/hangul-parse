@@ -93,10 +93,28 @@ function renderHtmlTable({ caption, maxRow, maxCol, normalizedCells }) {
     lines.push(`  <caption>${escapeHtml(caption)}</caption>`);
   }
 
+  // Expand thead row boundary so no rowspan ever crosses <thead> -> <tbody>
+  let headerRowCount = 1;
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const cell of normalizedCells) {
+      if (cell.row < headerRowCount && cell.row + cell.rowSpan > headerRowCount) {
+        headerRowCount = Math.min(maxRow, cell.row + cell.rowSpan);
+        expanded = true;
+      }
+    }
+  }
+  const hasSeparateTbody = headerRowCount < maxRow;
+
   for (let r = 0; r < maxRow; r++) {
-    const isHeaderRow = r === 0;
-    if (r === 0) lines.push('  <thead>');
-    if (r === 1) lines.push('  <tbody>');
+    const isHeaderRow = r < headerRowCount && (hasSeparateTbody || r === 0);
+    if (hasSeparateTbody) {
+      if (r === 0) lines.push('  <thead>');
+      if (r === headerRowCount) lines.push('  <tbody>');
+    } else if (r === 0) {
+      lines.push('  <tbody>');
+    }
     lines.push('    <tr>');
     for (let c = 0; c < maxCol; c++) {
       const key = `${r}:${c}`;
@@ -111,10 +129,10 @@ function renderHtmlTable({ caption, maxRow, maxCol, normalizedCells }) {
       lines.push(`      <${tag}${attrStr}>${content}</${tag}>`);
     }
     lines.push('    </tr>');
-    if (r === 0) lines.push('  </thead>');
+    if (hasSeparateTbody && r === headerRowCount - 1) lines.push('  </thead>');
   }
 
-  if (maxRow > 1) lines.push('  </tbody>');
+  lines.push('  </tbody>');
   lines.push('</table>');
   return lines.join('\n');
 }

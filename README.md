@@ -8,7 +8,7 @@
 
 - **Native HWPX (KS X 6101 / OWPML) & HWP 5.0 (OLE2/CFBF + ViewText AES-128-ECB Distribution Decryption)**: Decrypts Korean government read-only distribution HWP (`ViewText/Section*`) natively, extracts `\x05HwpSummaryInformation` metadata (`title`, `author`, `subject`, `keywords`, `created`, `modified`), equations (`$...$`), hyperlinks, textboxes, and headers/footers at **1ms median / 3ms p95** speed.
 - **Nested & Merged-Cell Table Preservation (`colSpan` / `rowSpan`)**: Stack-based HWP5 & recursive HWPX nested table handling; outputs every table in **GFM Markdown, lossless HTML `<table>` (`colspan`/`rowspan`), and RFC-4180 CSV** — plus downloadable `EXTRACTED.md` and `TABLES.json` Key-Value Store artifacts.
-- **Multi-Format Korean Public Attachment Support**: Native zero-dependency `.docx` and `.xlsx` parsers + `poppler-utils` (`pdftotext -layout` / `pdfinfo`) & pure-Node PDF extraction + LibreOffice/H2Orestart fallback for legacy HWP 3.0 / ODT / PPTX.
+- **Multi-Format Korean Public Attachment Support**: Native zero-dependency `.docx` and `.xlsx` parsers + `poppler-utils` (`pdftotext -layout` / `pdfinfo`) & pure-Node PDF extraction + LibreOffice/H2Orestart fallback for legacy HWP 3.0 / ODT.
 - **Table-Safe RAG Chunks with Provenance & Independent Table Chunks**: Supports `splitTablesAsChunks: true` (dedicated `chunkKind: "table"` chunks with `[Chapter > Section]` breadcrumbs), deterministic `chunkId`, `pageStart`/`pageEnd`, `tableIds`, and Korean-aware token estimates.
 - **Pay-Per-Event + Store Discounts**: Successful documents incur one $0.02 event (up to 30% off on Apify paid tiers); estimated pages have no extra charge. Samples and failed parses trigger $0 document events.
 

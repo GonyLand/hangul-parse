@@ -93,7 +93,7 @@
     "engine": {
       "title": "Parser Engine",
       "type": "string",
-      "description": "'auto' uses ultra-fast native HWPX/HWP5(ViewText)/DOCX/XLSX/PDF parser with LibreOffice+H2Orestart fallback for legacy HWP 3.0/ODT/PPTX.",
+      "description": "'auto' uses ultra-fast native HWPX/HWP5(ViewText)/DOCX/XLSX/PDF parser with LibreOffice+H2Orestart fallback for legacy HWP 3.0/ODT.",
       "enum": ["auto", "native", "libreoffice"],
       "default": "auto",
       "editor": "select"

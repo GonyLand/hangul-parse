@@ -443,6 +443,7 @@ export function parseHwpxBuffer(buf, { includeHeadersFooters = false } = {}) {
       // Extract ONLY direct tables inside this paragraph (nested tables are extracted recursively inside extractTableNode!)
       const directTables = findDirectTables(pNode);
       for (const tblNode of directTables) {
+        const nestedBefore = tables.length;
         const structured = extractTableNode(tblNode, {
           tableSeqRef,
           tablesOut: tables,
@@ -450,6 +451,7 @@ export function parseHwpxBuffer(buf, { includeHeadersFooters = false } = {}) {
           sectionIndex: sIdx,
           pageEstimate,
         });
+        const nestedAdded = tables.slice(nestedBefore);
         if (structured.rowCount > 0) {
           tables.push(structured);
           blocks.push({
@@ -459,6 +461,16 @@ export function parseHwpxBuffer(buf, { includeHeadersFooters = false } = {}) {
             sectionIndex: sIdx,
             pageEstimate,
           });
+          // Emit nested tables as blocks after parent so Markdown & RAG preserve all nested rows + tableIds
+          for (const nestedStruct of nestedAdded) {
+            blocks.push({
+              type: 'table',
+              tableId: nestedStruct.tableId,
+              table: nestedStruct,
+              sectionIndex: sIdx,
+              pageEstimate,
+            });
+          }
         }
       }
     }

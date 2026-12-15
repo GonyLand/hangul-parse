@@ -52,9 +52,6 @@ export function detectDocumentFormat(buf) {
       if (files.has('xl/workbook.xml')) {
         return { format: 'xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
       }
-      if (files.has('ppt/presentation.xml')) {
-        return { format: 'pptx', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
-      }
       if (files.has('content.xml') && mimeStr.includes('opendocument')) {
         return { format: 'odt', mimeType: mimeStr };
       }
@@ -180,12 +177,12 @@ export async function extractDocument(input = {}) {
     } else if (detected.format === 'hwp5') {
       parsed = parseHwp5Buffer(buf, { includeHeadersFooters });
     } else if (detected.format === 'docx') {
-      parsed = parseDocxBuffer(buf);
+      parsed = parseDocxBuffer(buf, { includeHeadersFooters });
     } else if (detected.format === 'xlsx') {
       parsed = parseXlsxBuffer(buf);
     } else if (detected.format === 'pdf') {
-      parsed = parsePdfBuffer(buf);
-    } else if ((detected.format === 'hwp3' || detected.format === 'odt' || detected.format === 'pptx') && engineMode === 'auto') {
+      parsed = await parsePdfBuffer(buf);
+    } else if ((detected.format === 'hwp3' || detected.format === 'odt') && engineMode === 'auto') {
       parsed = parseWithLibreOfficeFallback(buf, { ext: detected.format === 'hwp3' ? 'hwp' : detected.format });
     } else {
       const err = new Error(`UNSUPPORTED_OR_CORRUPT_FORMAT: detected=${detected.format}`);
@@ -310,7 +307,7 @@ export function getOutputSchema() {
       chargeable: 'boolean (false for document events on error or built-in sample)',
       pricing_events: '{ chargeable, document_parsed, extra_pages, estimated_usd, billing_reason }',
       source_file_hash: 'sha256 hex digest (no filename stored)',
-      format: '"hwpx" | "hwp" | "docx" | "xlsx" | "pdf" | "odt" | "pptx" | null',
+      format: '"hwpx" | "hwp" | "docx" | "xlsx" | "pdf" | "odt" | null',
       mime_type: 'string | null',
       bytes: 'integer',
       page_count: 'integer',

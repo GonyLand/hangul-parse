@@ -18,7 +18,7 @@ export const HWPTAG = Object.freeze({
   CTRL_HEADER: 71,
   LIST_HEADER: 72,
   TABLE: 77,
-  EQEDIT: 84,
+  EQEDIT: 88,
 });
 
 // HWP 5.0 control characters that occupy 8 uint16 units (16 bytes) instead of 1 uint16
@@ -509,6 +509,7 @@ export function parseHwp5Buffer(buf, { includeHeadersFooters = false } = {}) {
           if (parentTbl && parentTbl.currentCell) {
             const summary = structured.headers.filter(Boolean).slice(0, 4).join(' | ');
             parentTbl.currentCell.texts.push(`[Nested Table ${structured.tableId}: ${summary || `${structured.rowCount}x${structured.colCount}`}]`);
+            parentTbl.nestedStructured.push(structured);
           } else {
             blocks.push({
               type: 'table',
@@ -517,6 +518,15 @@ export function parseHwp5Buffer(buf, { includeHeadersFooters = false } = {}) {
               sectionIndex: sIdx,
               pageEstimate,
             });
+            for (const nestedTbl of finished.nestedStructured || []) {
+              blocks.push({
+                type: 'table',
+                tableId: nestedTbl.tableId,
+                table: nestedTbl,
+                sectionIndex: sIdx,
+                pageEstimate,
+              });
+            }
           }
         }
       }
@@ -577,6 +587,7 @@ export function parseHwp5Buffer(buf, { includeHeadersFooters = false } = {}) {
             colCount: 0,
             cells: [],
             currentCell: null,
+            nestedStructured: [],
           });
         } else if (ctrlId === 'fn  ' || ctrlId === 'en  ') {
           activeFootnote = {

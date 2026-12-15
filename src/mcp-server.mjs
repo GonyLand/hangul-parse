@@ -163,7 +163,7 @@ async function handleMcpRpc(rpcReq, { onCharge, requestId }) {
         sampleId: args.sampleId,
         tableFormat: args.tableFormat,
         includeChunks: toolName === 'extract_for_rag' ? true : Boolean(args.includeChunks),
-        splitTablesAsChunks: Boolean(args.splitTablesAsChunks),
+        splitTablesAsChunks: args.splitTablesAsChunks !== undefined ? Boolean(args.splitTablesAsChunks) : (toolName === 'extract_for_rag'),
         includeHeadersFooters: Boolean(args.includeHeadersFooters),
         maxChunkChars: args.maxChunkChars,
         overlapChars: args.overlapChars,

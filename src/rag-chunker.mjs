@@ -177,9 +177,18 @@ export function buildRagChunks({
     }
 
     if (b.type === 'table') {
-      const rendered = formatTableBlock(b.table, tableFormat);
-      if (!rendered) continue;
-      const segments = tableFormat === 'html' ? [rendered] : splitLargeTableMarkdown(rendered, safeMax);
+      const segments = [];
+      if (tableFormat === 'html') {
+        if (b.table?.html) segments.push(b.table.html);
+        else if (b.table?.markdown) segments.push(...splitLargeTableMarkdown(b.table.markdown, safeMax));
+      } else if (tableFormat === 'both') {
+        // Split only Markdown by rows; keep HTML as one complete atomic table so <table> is never severed!
+        if (b.table?.markdown) segments.push(...splitLargeTableMarkdown(b.table.markdown, safeMax));
+        if (b.table?.html) segments.push(b.table.html);
+      } else {
+        if (b.table?.markdown) segments.push(...splitLargeTableMarkdown(b.table.markdown, safeMax));
+      }
+      if (segments.length === 0) continue;
 
       if (splitTablesAsChunks) {
         // Flush any preceding text chunk so each table gets its own clean, dedicated RAG chunk(s)

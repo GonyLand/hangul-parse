@@ -1,12 +1,19 @@
-// @summary: Native zero-dependency DOCX, XLSX, and dual-path PDF (poppler pdftotext + pure-Node stream) parsers for HangulParse v2.0 | last-verified: 2026-12-15
-import fs from 'node:fs';
+// @summary: Native zero-dependency DOCX (with w:sdt, nested tables, headers/footers), bounded XLSX, and non-blocking async PDF parsers for HangulParse v2.0 | last-verified: 2026-12-15
+import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { readZip } from './zip.mjs';
 import { parseXml, findAllByLocal, findFirstByLocal, getTextContent } from './xml.mjs';
 import { normalizeText, detectHeadingLevel, buildStructuredTable } from './markdown-utils.mjs';
+
+const execFileAsync = promisify(execFile);
+
+const MAX_XLSX_ROWS = 20_000;
+const MAX_XLSX_COLS = 200;
+const MAX_XLSX_GRID_CELLS = 200_000;
 
 function parseCorePropsMetadata(coreXmlStr) {
   const meta = { title: null, author: null, subject: null, keywords: null, created: null, modified: null };
@@ -97,10 +104,34 @@ function extractDocxParagraph(pNode, rels, links) {
   return { text: normalizeText(parts.join('')), styleName, outlineLevel };
 }
 
-function extractDocxTable(tblNode, { tableIndex, rels, links, tables, parentTableId = null }) {
+/**
+ * Unwrap Word container wrappers (w:sdt -> w:sdtContent, w:customXml, w:smartTag, w:ins)
+ * into a flat document-order sequence of block nodes (`p` and `tbl`).
+ */
+function iterDocxBlocks(containerNode) {
+  const out = [];
+  function walk(node) {
+    for (const ch of node.children || []) {
+      if (ch.local === 'p' || ch.local === 'tbl') {
+        out.push(ch);
+      } else if (ch.local === 'sdt' || ch.local === 'sdtContent' || ch.local === 'customXml' || ch.local === 'smartTag' || ch.local === 'ins') {
+        walk(ch);
+      }
+    }
+  }
+  walk(containerNode);
+  return out;
+}
+
+function extractDocxTable(tblNode, { tableSeqRef, rels, links, tables, parentTableId = null }) {
+  // Reserve unique table ID BEFORE recursing into nested child tables
+  tableSeqRef.count += 1;
+  const currentTableId = `tbl-${tableSeqRef.count}`;
+
   const trNodes = (tblNode.children || []).filter((c) => c.local === 'tr');
   const rawRows = [];
-  const activeVmerge = new Map(); // colIdx -> cellObj
+  const activeVmerge = new Map();
+  const nestedChildren = [];
 
   for (let rIdx = 0; rIdx < trNodes.length; rIdx++) {
     const tcNodes = (trNodes[rIdx].children || []).filter((c) => c.local === 'tc');
@@ -115,20 +146,21 @@ function extractDocxTable(tblNode, { tableIndex, rels, links, tables, parentTabl
       const vMergeVal = vMergeNode ? (vMergeNode.attrs.val || 'continue') : null;
 
       const cellTexts = [];
-      for (const child of tc.children || []) {
+      for (const child of iterDocxBlocks(tc)) {
         if (child.local === 'p') {
           const { text } = extractDocxParagraph(child, rels, links);
           if (text) cellTexts.push(text);
         } else if (child.local === 'tbl') {
-          const nested = extractDocxTable(child, {
-            tableIndex: tables.length + 1,
+          const { structured: nested, nestedChildren: deepNested } = extractDocxTable(child, {
+            tableSeqRef,
             rels,
             links,
             tables,
-            parentTableId: `tbl-${tableIndex}`,
+            parentTableId: currentTableId,
           });
           if (nested.rowCount > 0) {
             tables.push(nested);
+            nestedChildren.push(nested, ...deepNested);
             const summary = nested.headers.filter(Boolean).slice(0, 4).join(' | ');
             cellTexts.push(`[Nested Table ${nested.tableId}: ${summary || `${nested.rowCount}x${nested.colCount}`}]`);
           }
@@ -156,8 +188,8 @@ function extractDocxTable(tblNode, { tableIndex, rels, links, tables, parentTabl
     rawRows.push(...rowCells);
   }
 
-  return buildStructuredTable({
-    tableId: `tbl-${tableIndex}`,
+  const structured = buildStructuredTable({
+    tableId: currentTableId,
     sectionIndex: 0,
     pageEstimate: 1,
     rowCount: trNodes.length,
@@ -166,12 +198,14 @@ function extractDocxTable(tblNode, { tableIndex, rels, links, tables, parentTabl
     parentTableId,
     isNested: Boolean(parentTableId),
   });
+
+  return { structured, nestedChildren };
 }
 
 /**
- * Native pure-Node OOXML DOCX parser (headings, merged-cell tables, nested tables, hyperlinks, metadata).
+ * Native pure-Node OOXML DOCX parser (headings, w:sdt content controls, merged/nested tables with unique IDs, hyperlinks, headers/footers, metadata).
  */
-export function parseDocxBuffer(buf) {
+export function parseDocxBuffer(buf, { includeHeadersFooters = false } = {}) {
   const zipFiles = readZip(buf);
   const docBuf = zipFiles.get('word/document.xml');
   if (!docBuf) throw new Error('DOCX_MISSING_DOCUMENT_XML');
@@ -188,10 +222,32 @@ export function parseDocxBuffer(buf) {
   const tables = [];
   const footnotes = [];
   const links = [];
+  const headersFooters = { headers: [], footers: [] };
+  const tableSeqRef = { count: 0 };
   let pageEstimate = 1;
   let paragraphCount = 0;
 
-  for (const child of body.children || []) {
+  // Parse DOCX headers and footers (`word/header*.xml`, `word/footer*.xml`)
+  for (const [entryPath, entryBuf] of [...zipFiles.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    if (/^word\/header\d*\.xml$/i.test(entryPath)) {
+      const hDoc = parseXml(entryBuf.toString('utf8'));
+      const hText = normalizeText(findAllByLocal(hDoc, 'p').map((p) => extractDocxParagraph(p, rels, links).text).filter(Boolean).join(' '));
+      if (hText) {
+        headersFooters.headers.push(hText);
+        if (includeHeadersFooters) {
+          blocks.push({ type: 'paragraph', text: `[HEADER] ${hText}`, sectionIndex: 0, pageEstimate: 1 });
+        }
+      }
+    } else if (/^word\/footer\d*\.xml$/i.test(entryPath)) {
+      const fDoc = parseXml(entryBuf.toString('utf8'));
+      const fText = normalizeText(findAllByLocal(fDoc, 'p').map((p) => extractDocxParagraph(p, rels, links).text).filter(Boolean).join(' '));
+      if (fText) {
+        headersFooters.footers.push(fText);
+      }
+    }
+  }
+
+  for (const child of iterDocxBlocks(body)) {
     if (child.local === 'p') {
       const hasPageBreak = Boolean(findAllByLocal(child, 'br').find((b) => b.attrs.type === 'page'));
       if (hasPageBreak) pageEstimate++;
@@ -207,8 +263,8 @@ export function parseDocxBuffer(buf) {
         }
       }
     } else if (child.local === 'tbl') {
-      const structured = extractDocxTable(child, {
-        tableIndex: tables.length + 1,
+      const { structured, nestedChildren } = extractDocxTable(child, {
+        tableSeqRef,
         rels,
         links,
         tables,
@@ -222,17 +278,31 @@ export function parseDocxBuffer(buf) {
           sectionIndex: 0,
           pageEstimate,
         });
+        for (const nested of nestedChildren) {
+          blocks.push({
+            type: 'table',
+            tableId: nested.tableId,
+            table: nested,
+            sectionIndex: 0,
+            pageEstimate,
+          });
+        }
       }
     }
   }
 
-  // Footnotes (word/footnotes.xml)
+  if (includeHeadersFooters) {
+    for (const fText of headersFooters.footers) {
+      blocks.push({ type: 'paragraph', text: `[FOOTER] ${fText}`, sectionIndex: 0, pageEstimate });
+    }
+  }
+
   const fnBuf = zipFiles.get('word/footnotes.xml');
   if (fnBuf) {
     const fnDoc = parseXml(fnBuf.toString('utf8'));
     for (const fn of findAllByLocal(fnDoc, 'footnote')) {
       const id = Number(fn.attrs.id);
-      if (Number.isFinite(id) && id <= 0) continue; // skip separator/continuation
+      if (Number.isFinite(id) && id <= 0) continue;
       const text = normalizeText(findAllByLocal(fn, 't').map(getTextContent).join(''));
       if (text) {
         footnotes.push({ id: `fn-${footnotes.length + 1}`, kind: 'footnote', sectionIndex: 0, pageEstimate: 1, text });
@@ -263,7 +333,7 @@ export function parseDocxBuffer(buf) {
     footnotes,
     links,
     equations: [],
-    headersFooters: { headers: [], footers: [] },
+    headersFooters,
   };
 }
 
@@ -282,7 +352,7 @@ function parseCellRef(ref) {
 }
 
 /**
- * Native pure-Node OOXML XLSX parser (sharedStrings, merged cells, multi-sheet Markdown/HTML/CSV tables).
+ * Native pure-Node OOXML XLSX parser with strict memory/grid-size bounds and sparse compaction.
  */
 export function parseXlsxBuffer(buf) {
   const zipFiles = readZip(buf);
@@ -292,7 +362,6 @@ export function parseXlsxBuffer(buf) {
   const coreBuf = zipFiles.get('docProps/core.xml');
   const metadataBase = parseCorePropsMetadata(coreBuf ? coreBuf.toString('utf8') : null);
 
-  // Shared strings
   const sharedStrings = [];
   const ssBuf = zipFiles.get('xl/sharedStrings.xml');
   if (ssBuf) {
@@ -303,7 +372,6 @@ export function parseXlsxBuffer(buf) {
     }
   }
 
-  // Sheet names from workbook.xml + rels
   const wbDoc = parseXml(wbBuf.toString('utf8'));
   const relsBuf = zipFiles.get('xl/_rels/workbook.xml.rels');
   const rels = parseDocxRels(relsBuf ? relsBuf.toString('utf8') : null);
@@ -321,7 +389,6 @@ export function parseXlsxBuffer(buf) {
     }
   }
 
-  // Fallback scan if workbook rels differed
   if (sheets.length === 0) {
     const sheetKeys = [...zipFiles.keys()].filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k)).sort();
     sheetKeys.forEach((k, idx) => sheets.push({ name: `Sheet${idx + 1}`, path: k }));
@@ -329,32 +396,14 @@ export function parseXlsxBuffer(buf) {
 
   const blocks = [];
   const tables = [];
+  const warnings = [];
 
   for (let sIdx = 0; sIdx < sheets.length; sIdx++) {
     const sh = sheets[sIdx];
     const shDoc = parseXml(zipFiles.get(sh.path).toString('utf8'));
 
-    // Parse mergeCells map
-    const mergeSpans = new Map(); // "r:c" -> { rowSpan, colSpan }
-    const coveredByMerge = new Set();
-    for (const mc of findAllByLocal(shDoc, 'mergeCell')) {
-      const ref = mc.attrs.ref || '';
-      const [startStr, endStr] = ref.split(':');
-      const start = parseCellRef(startStr);
-      const end = parseCellRef(endStr || startStr);
-      if (start && end) {
-        const rowSpan = Math.max(1, end.row - start.row + 1);
-        const colSpan = Math.max(1, end.col - start.col + 1);
-        mergeSpans.set(`${start.row}:${start.col}`, { rowSpan, colSpan });
-        for (let r = start.row; r <= end.row; r++) {
-          for (let c = start.col; c <= end.col; c++) {
-            if (r !== start.row || c !== start.col) coveredByMerge.add(`${r}:${c}`);
-          }
-        }
-      }
-    }
-
-    const cells = [];
+    // First collect non-empty cells and raw coordinates without expanding huge blank ranges
+    const rawCells = [];
     for (const rowNode of findAllByLocal(shDoc, 'row')) {
       const fallbackRow = Number(rowNode.attrs.r || 1) - 1;
       let fallbackCol = 0;
@@ -363,7 +412,6 @@ export function parseXlsxBuffer(buf) {
         const row = parsedRef ? parsedRef.row : fallbackRow;
         const col = parsedRef ? parsedRef.col : fallbackCol;
         fallbackCol = col + 1;
-        if (coveredByMerge.has(`${row}:${col}`)) continue;
 
         const t = cNode.attrs.t || '';
         let val = '';
@@ -381,32 +429,99 @@ export function parseXlsxBuffer(buf) {
           val = vNode ? getTextContent(vNode) : '';
         }
 
-        const span = mergeSpans.get(`${row}:${col}`) || { rowSpan: 1, colSpan: 1 };
-        cells.push({ row, col, rowSpan: span.rowSpan, colSpan: span.colSpan, text: normalizeText(val) });
+        const text = normalizeText(val);
+        if (!text) continue; // Ignore empty styled cells that inflate sparse sheets!
+        rawCells.push({ row, col, text });
       }
     }
 
-    if (cells.length > 0) {
-      blocks.push({ type: 'heading', level: 2, text: sh.name, sectionIndex: sIdx, pageEstimate: sIdx + 1 });
-      const structured = buildStructuredTable({
-        tableId: `tbl-${tables.length + 1}`,
+    if (rawCells.length === 0) continue;
+
+    // Validate grid bounds BEFORE expanding merges or allocating 2D arrays (prevents sparse-sheet OOM)
+    let minRow = Infinity;
+    let maxRow = 0;
+    let minCol = Infinity;
+    let maxCol = 0;
+    for (const c of rawCells) {
+      if (c.row < minRow) minRow = c.row;
+      if (c.row > maxRow) maxRow = c.row;
+      if (c.col < minCol) minCol = c.col;
+      if (c.col > maxCol) maxCol = c.col;
+    }
+
+    const spanRows = maxRow - minRow + 1;
+    const spanCols = maxCol - minCol + 1;
+    const denseGridCells = spanRows * spanCols;
+
+    blocks.push({ type: 'heading', level: 2, text: sh.name, sectionIndex: sIdx, pageEstimate: sIdx + 1 });
+
+    if (spanRows > MAX_XLSX_ROWS || spanCols > MAX_XLSX_COLS || denseGridCells > MAX_XLSX_GRID_CELLS) {
+      // Sparse fallback: emit compact row/cell list instead of allocating a giant dense grid
+      warnings.push(`XLSX_SHEET_${sIdx}_SPARSE_COMPACTION`);
+      const sparseLines = rawCells.slice(0, 5000).map((c) => `R${c.row + 1}C${c.col + 1}: ${c.text}`);
+      blocks.push({
+        type: 'paragraph',
+        text: sparseLines.join('\n'),
         sectionIndex: sIdx,
         pageEstimate: sIdx + 1,
-        caption: sh.name,
-        rowCount: 0,
-        colCount: 0,
-        cells,
       });
-      if (structured.rowCount > 0) {
-        tables.push(structured);
-        blocks.push({
-          type: 'table',
-          tableId: structured.tableId,
-          table: structured,
-          sectionIndex: sIdx,
-          pageEstimate: sIdx + 1,
-        });
+      continue;
+    }
+
+    // Parse mergeCells strictly within the validated bounding box
+    const mergeSpans = new Map();
+    const coveredByMerge = new Set();
+    for (const mc of findAllByLocal(shDoc, 'mergeCell')) {
+      const ref = mc.attrs.ref || '';
+      const [startStr, endStr] = ref.split(':');
+      const start = parseCellRef(startStr);
+      const end = parseCellRef(endStr || startStr);
+      if (!start || !end) continue;
+      if (start.row < minRow || start.col < minCol || start.row > maxRow || start.col > maxCol) continue;
+      const clampedEndRow = Math.min(maxRow, end.row);
+      const clampedEndCol = Math.min(maxCol, end.col);
+      const rowSpan = Math.max(1, clampedEndRow - start.row + 1);
+      const colSpan = Math.max(1, clampedEndCol - start.col + 1);
+      if (rowSpan * colSpan > 5000) continue; // Guard against pathological whole-sheet merges
+      mergeSpans.set(`${start.row}:${start.col}`, { rowSpan, colSpan });
+      for (let r = start.row; r <= clampedEndRow; r++) {
+        for (let c = start.col; c <= clampedEndCol; c++) {
+          if (r !== start.row || c !== start.col) coveredByMerge.add(`${r}:${c}`);
+        }
       }
+    }
+
+    const cells = [];
+    for (const c of rawCells) {
+      if (coveredByMerge.has(`${c.row}:${c.col}`)) continue;
+      const span = mergeSpans.get(`${c.row}:${c.col}`) || { rowSpan: 1, colSpan: 1 };
+      cells.push({
+        row: c.row - minRow,
+        col: c.col - minCol,
+        rowSpan: span.rowSpan,
+        colSpan: span.colSpan,
+        text: c.text,
+      });
+    }
+
+    const structured = buildStructuredTable({
+      tableId: `tbl-${tables.length + 1}`,
+      sectionIndex: sIdx,
+      pageEstimate: sIdx + 1,
+      caption: sh.name,
+      rowCount: spanRows,
+      colCount: spanCols,
+      cells,
+    });
+    if (structured.rowCount > 0) {
+      tables.push(structured);
+      blocks.push({
+        type: 'table',
+        tableId: structured.tableId,
+        table: structured,
+        sectionIndex: sIdx,
+        pageEstimate: sIdx + 1,
+      });
     }
   }
 
@@ -415,7 +530,7 @@ export function parseXlsxBuffer(buf) {
     format: 'xlsx',
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     pageCount: Math.max(1, sheets.length),
-    warnings: [],
+    warnings,
     metadata: {
       ...metadataBase,
       hwpVersion: null,
@@ -451,7 +566,6 @@ function decodePdfHexString(hex) {
   const padded = clean.length % 2 === 1 ? `${clean}0` : clean;
   const bytes = Buffer.from(padded, 'hex');
   if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
-    // UTF-16BE with BOM
     const swapped = Buffer.alloc(bytes.length - 2);
     for (let i = 2; i + 1 < bytes.length; i += 2) {
       swapped[i - 2] = bytes[i + 1];
@@ -467,7 +581,6 @@ function extractTextFromPdfStream(streamStr) {
   const btBlocks = streamStr.match(/BT[\s\S]*?ET/g) || [streamStr];
   for (const blk of btBlocks) {
     const tokens = [];
-    // Match TJ arrays [(...) -20 (...)] TJ or single (...) Tj or <hex> Tj
     const re = /\[([\s\S]*?)\]\s*TJ|\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj|<([0-9A-Fa-f\s]+)>\s*Tj/g;
     let m;
     while ((m = re.exec(blk)) !== null) {
@@ -506,7 +619,7 @@ function extractPdfPureNode(buf) {
   infoMeta.author = pickInfo('Author');
   infoMeta.subject = pickInfo('Subject');
 
-  const chunks = [];
+  const streamTexts = [];
   let pos = 0;
   while (pos < buf.length) {
     const streamIdx = buf.indexOf('stream', pos, 'latin1');
@@ -538,24 +651,23 @@ function extractPdfPureNode(buf) {
 
     if (contentStr && contentStr.includes('BT') && (contentStr.includes('Tj') || contentStr.includes('TJ'))) {
       const txt = extractTextFromPdfStream(contentStr);
-      if (txt) chunks.push(txt);
+      if (txt) streamTexts.push(txt);
     }
 
     pos = endIdx + 9;
   }
 
-  return { text: chunks.join('\n\n'), pageCount, metadata: infoMeta };
+  return { streamTexts, pageCount, metadata: infoMeta };
 }
 
-function buildBlocksFromPages(pagesText, tablesOut) {
+function buildBlocksFromPages(pagesEntries, tablesOut) {
   const blocks = [];
   let paragraphCount = 0;
 
-  pagesText.forEach((pageRaw, pIdx) => {
-    const pageNum = pIdx + 1;
+  for (const { text: pageRaw, pageNumber } of pagesEntries) {
+    if (!pageRaw || !pageRaw.trim()) continue; // Preserve interior blank page numbering!
     const lines = pageRaw.replace(/\r\n/g, '\n').split('\n');
 
-    // Detect simple multi-column aligned table blocks (3+ consecutive lines with 2+ multi-space columns)
     let i = 0;
     while (i < lines.length) {
       const trimmed = lines[i].trim();
@@ -564,7 +676,6 @@ function buildBlocksFromPages(pagesText, tablesOut) {
         continue;
       }
 
-      // Check if a run of >=2 lines splits into consistent >=2 columns separated by 2+ spaces or tabs
       const splitCols = (ln) => ln.trim().split(/\s{2,}|\t+/).map((s) => s.trim()).filter(Boolean);
       const firstCols = splitCols(lines[i]);
       if (firstCols.length >= 2) {
@@ -592,7 +703,7 @@ function buildBlocksFromPages(pagesText, tablesOut) {
           const structured = buildStructuredTable({
             tableId: `tbl-${tablesOut.length + 1}`,
             sectionIndex: 0,
-            pageEstimate: pageNum,
+            pageEstimate: pageNumber,
             rowCount: tableRows.length,
             colCount: maxCols,
             cells,
@@ -604,7 +715,7 @@ function buildBlocksFromPages(pagesText, tablesOut) {
               tableId: structured.tableId,
               table: structured,
               sectionIndex: 0,
-              pageEstimate: pageNum,
+              pageEstimate: pageNumber,
             });
           }
           i = j;
@@ -612,7 +723,6 @@ function buildBlocksFromPages(pagesText, tablesOut) {
         }
       }
 
-      // Accumulate normal paragraph lines until blank line
       const paraLines = [trimmed];
       let j = i + 1;
       while (j < lines.length && lines[j].trim() && splitCols(lines[j]).length < 2) {
@@ -624,81 +734,98 @@ function buildBlocksFromPages(pagesText, tablesOut) {
         paragraphCount++;
         const level = detectHeadingLevel({ text });
         if (level) {
-          blocks.push({ type: 'heading', level, text, sectionIndex: 0, pageEstimate: pageNum });
+          blocks.push({ type: 'heading', level, text, sectionIndex: 0, pageEstimate: pageNumber });
         } else {
-          blocks.push({ type: 'paragraph', text, sectionIndex: 0, pageEstimate: pageNum });
+          blocks.push({ type: 'paragraph', text, sectionIndex: 0, pageEstimate: pageNumber });
         }
       }
       i = j;
     }
-  });
+  }
 
   return { blocks, paragraphCount };
 }
 
 /**
- * Dual-path PDF parser:
- * 1) Uses poppler-utils (`pdftotext -layout` + `pdfinfo`) when available (high-accuracy Korean/CJK/table layout)
- * 2) Falls back to pure-Node FlateDecode PDF content-stream parser for zero-dependency environments.
+ * Non-blocking async dual-path PDF parser:
+ * 1) Uses poppler-utils (`pdftotext -layout` + `pdfinfo`) asynchronously so Standby event loop never stalls.
+ * 2) Falls back to pure-Node FlateDecode PDF content-stream parser without misreporting multi-page citations.
  */
-export function parsePdfBuffer(buf, { timeoutMs = 20_000 } = {}) {
+export async function parsePdfBuffer(buf, { timeoutMs = 20_000 } = {}) {
   const warnings = [];
   let tmpDir = null;
-  let pagesText = null;
+  let pagesEntries = null;
   let pageCount = 1;
   let parserName = 'hangulparse-native-pdf@2.0.0';
   const metadata = { title: null, author: null, subject: null, keywords: null, created: null, modified: null };
 
-  // 1. Try poppler-utils pdftotext + pdfinfo
+  // 1. Try poppler-utils asynchronously (never blocks Node event loop in Standby!)
   try {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hangulparse-pdf-'));
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'hangulparse-pdf-'));
     const inFile = path.join(tmpDir, 'doc.pdf');
-    fs.writeFileSync(inFile, buf);
+    await fs.writeFile(inFile, buf);
 
-    const pdftotext = spawnSync('pdftotext', ['-layout', '-enc', 'UTF-8', inFile, '-'], {
+    const { stdout } = await execFileAsync('pdftotext', ['-layout', '-enc', 'UTF-8', inFile, '-'], {
       timeout: timeoutMs,
       maxBuffer: 40 * 1024 * 1024,
       encoding: 'utf8',
     });
 
-    if (!pdftotext.error && pdftotext.status === 0 && pdftotext.stdout && pdftotext.stdout.trim().length > 0) {
+    if (stdout && stdout.trim().length > 0) {
       parserName = 'hangulparse-poppler-pdf@2.0.0';
-      pagesText = pdftotext.stdout.split('\f').map((p) => p.trim()).filter(Boolean);
-      pageCount = Math.max(1, pagesText.length);
+      // Preserve interior empty pages (e.g. blank cover / image-only pages) while dropping only the trailing \f slot
+      const rawPages = stdout.split('\f');
+      if (rawPages.length > 1 && rawPages[rawPages.length - 1].trim() === '') {
+        rawPages.pop();
+      }
+      pagesEntries = rawPages.map((text, idx) => ({ text: text.trim(), pageNumber: idx + 1 }));
+      pageCount = Math.max(1, pagesEntries.length);
 
-      const pdfinfo = spawnSync('pdfinfo', [inFile], { timeout: 5000, encoding: 'utf8' });
-      if (!pdfinfo.error && pdfinfo.status === 0 && pdfinfo.stdout) {
-        for (const line of pdfinfo.stdout.split('\n')) {
-          const m = /^([^:]+):\s*(.+)$/.exec(line);
-          if (!m) continue;
-          const k = m[1].trim().toLowerCase();
-          const v = m[2].trim();
-          if (k === 'title') metadata.title = v;
-          else if (k === 'author') metadata.author = v;
-          else if (k === 'subject') metadata.subject = v;
-          else if (k === 'keywords') metadata.keywords = v;
-          else if (k === 'creationdate') metadata.created = v;
-          else if (k === 'moddate') metadata.modified = v;
-          else if (k === 'pages' && Number(v) > 0) pageCount = Number(v);
+      try {
+        const infoRes = await execFileAsync('pdfinfo', [inFile], { timeout: 5000, encoding: 'utf8' });
+        if (infoRes.stdout) {
+          for (const line of infoRes.stdout.split('\n')) {
+            const m = /^([^:]+):\s*(.+)$/.exec(line);
+            if (!m) continue;
+            const k = m[1].trim().toLowerCase();
+            const v = m[2].trim();
+            if (k === 'title') metadata.title = v;
+            else if (k === 'author') metadata.author = v;
+            else if (k === 'subject') metadata.subject = v;
+            else if (k === 'keywords') metadata.keywords = v;
+            else if (k === 'creationdate') metadata.created = v;
+            else if (k === 'moddate') metadata.modified = v;
+            else if (k === 'pages' && Number(v) > 0) pageCount = Number(v);
+          }
         }
+      } catch {
+        // pdfinfo optional
       }
     }
   } catch {
     // Fall through to pure-Node PDF extractor
   } finally {
     if (tmpDir) {
-      try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+      await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
     }
   }
 
   // 2. Pure-Node PDF fallback
-  if (!pagesText || pagesText.length === 0) {
+  if (!pagesEntries || pagesEntries.length === 0) {
     const pure = extractPdfPureNode(buf);
-    if (pure.text && pure.text.trim().length > 0) {
-      pagesText = [pure.text];
+    if (pure.streamTexts.length > 0) {
       pageCount = pure.pageCount;
       Object.assign(metadata, pure.metadata);
       warnings.push('PDF_PURE_NODE_FALLBACK');
+      if (pure.streamTexts.length === pure.pageCount) {
+        pagesEntries = pure.streamTexts.map((text, idx) => ({ text, pageNumber: idx + 1 }));
+      } else if (pure.pageCount === 1) {
+        pagesEntries = [{ text: pure.streamTexts.join('\n\n'), pageNumber: 1 }];
+      } else {
+        // Multi-page PDF where stream->page mapping is ambiguous: mark pageEstimate null (unknown) rather than misreporting page 1
+        warnings.push('PDF_PAGE_POSITIONS_UNAVAILABLE');
+        pagesEntries = [{ text: pure.streamTexts.join('\n\n'), pageNumber: null }];
+      }
     } else {
       const err = new Error('PDF_TEXT_LAYER_EMPTY_OR_SCANNED_IMAGE');
       err.code = 'PDF_EMPTY_TEXT_LAYER';
@@ -708,7 +835,7 @@ export function parsePdfBuffer(buf, { timeoutMs = 20_000 } = {}) {
   }
 
   const tables = [];
-  const { blocks, paragraphCount } = buildBlocksFromPages(pagesText, tables);
+  const { blocks, paragraphCount } = buildBlocksFromPages(pagesEntries, tables);
 
   return {
     parser: parserName,
@@ -719,7 +846,7 @@ export function parsePdfBuffer(buf, { timeoutMs = 20_000 } = {}) {
     metadata: {
       ...metadata,
       hwpVersion: null,
-      sectionCount: pagesText.length,
+      sectionCount: pagesEntries.length,
       tableCount: tables.length,
       paragraphCount,
       footnoteCount: 0,

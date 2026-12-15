@@ -215,8 +215,10 @@ test('HWPX recursive nested tables, equations, hyperlinks, textboxes, and HTML/C
   assert.match(res.markdown, /글상자 안내 문구/);
   assert.match(res.markdown, /colspan="2"/);
   const tableChunks = res.chunks.filter((c) => c.chunkKind === 'table');
-  assert.equal(tableChunks.length, 1);
+  assert.equal(tableChunks.length, 2);
   assert.deepEqual(tableChunks[0].headingPath, ['제1장 수식 및 중첩표 테스트']);
+  assert.match(res.markdown, /내부키/);
+  assert.match(res.markdown, /100/);
 });
 
 test('Native DOCX and XLSX parsers extract headings, merged tables, hyperlinks, and sheets', async () => {
@@ -296,4 +298,92 @@ test('PDF parser extracts text from FlateDecode PDF streams and runActorMain exp
   assert.ok(kvs.has('TABLES.json'));
   assert.ok(String(kvs.get('EXTRACTED.md')).includes('<table>'));
   assert.ok(Array.isArray(kvs.get('TABLES.json')) && kvs.get('TABLES.json').length > 0);
+});
+
+test('Codex review regressions: XLSX sparse OOM guard, DOCX w:sdt/nested IDs/headers, HWP5 eq tag 88, HTML rowspan & both-mode chunking', async () => {
+  // 1. XLSX sparse far-cell guard (Z99999 must compact instead of allocating giant 2D grid)
+  const sparseXlsx = buildZip({
+    'xl/workbook.xml': `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sparse" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`,
+    'xl/worksheets/sheet1.xml': `<?xml version="1.0"?><worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Start</t></is></c></row><row r="99999"><c r="ZZ99999" t="inlineStr"><is><t>FarNote</t></is></c></row></sheetData></worksheet>`,
+  });
+  const sparseRes = await extractDocument({ buffer: sparseXlsx });
+  assert.equal(sparseRes.status, 'ok');
+  assert.ok(sparseRes.warnings.includes('XLSX_SHEET_0_SPARSE_COMPACTION'));
+  assert.match(sparseRes.markdown, /FarNote/);
+
+  // 2. DOCX w:sdtContent + nested table unique IDs + headers/footers
+  const sdtDocx = buildZip({
+    'word/header1.xml': `<?xml version="1.0"?><w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>DOCX 공식 머리말</w:t></w:r></w:p></w:hdr>`,
+    'word/footer1.xml': `<?xml version="1.0"?><w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>DOCX 공식 꼬리말</w:t></w:r></w:p></w:ftr>`,
+    'word/document.xml': `<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+      <w:sdt><w:sdtContent><w:p><w:r><w:t>콘텐츠 컨트롤 본문</w:t></w:r></w:p></w:sdtContent></w:sdt>
+      <w:tbl><w:tr><w:tc><w:p><w:r><w:t>외부</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>내부</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:tc></w:tr></w:tbl>
+    </w:body></w:document>`,
+  });
+  const sdtRes = await extractDocument({ buffer: sdtDocx, includeHeadersFooters: true });
+  assert.equal(sdtRes.status, 'ok');
+  assert.match(sdtRes.markdown, /콘텐츠 컨트롤 본문/);
+  assert.deepEqual(sdtRes.headers_footers.headers, ['DOCX 공식 머리말']);
+  assert.deepEqual(sdtRes.headers_footers.footers, ['DOCX 공식 꼬리말']);
+  assert.equal(sdtRes.tables.length, 2);
+  const [childTbl, parentTbl] = sdtRes.tables;
+  assert.notEqual(childTbl.tableId, parentTbl.tableId);
+  assert.equal(childTbl.parentTableId, parentTbl.tableId);
+
+  // 3. HWP5 equation record using literal spec tag 88 (0x10 + 72)
+  const eqScript = 'a^2 + b^2 = c^2';
+  const eqBody = Buffer.alloc(6 + eqScript.length * 2, 0);
+  eqBody.writeUInt16LE(eqScript.length, 4);
+  Buffer.from(eqScript, 'utf16le').copy(eqBody, 6);
+  const eqRecords = Buffer.concat([makeParaText(0, '수식 검증'), makeRecord(88, 1, eqBody)]);
+  const eqHwp = buildCfbf({
+    FileHeader: makeHwpFileHeader({ compressed: true }),
+    'BodyText/Section0': zlib.deflateRawSync(eqRecords),
+  });
+  const eqRes = await extractDocument({ buffer: eqHwp });
+  assert.equal(eqRes.equations.length, 1);
+  assert.equal(eqRes.equations[0].script, eqScript);
+
+  // 4. tableFormat='both' with small maxChunkChars never cuts <table>...</table> mid-tag
+  const bothRes = await extractForRag({ sampleId: 'gov-rfp-hwpx', tableFormat: 'both', maxChunkChars: 300 });
+  const htmlChunks = bothRes.chunks.filter((c) => c.content.includes('<table>'));
+  assert.ok(htmlChunks.length >= 1);
+  for (const hc of htmlChunks) {
+    assert.ok(hc.content.includes('</table>'), 'HTML table must remain intact in a single chunk');
+  }
+
+  // 5. First-row rowspan stays in same HTML table section (no broken thead->tbody rowspan)
+  const { buildStructuredTable } = await import('../src/markdown-utils.mjs');
+  const spanned = buildStructuredTable({
+    tableId: 't-span',
+    sectionIndex: 0,
+    pageEstimate: 1,
+    rowCount: 3,
+    colCount: 2,
+    cells: [
+      { row: 0, col: 0, rowSpan: 2, colSpan: 1, text: '그룹' },
+      { row: 0, col: 1, rowSpan: 1, colSpan: 1, text: '상세1' },
+      { row: 1, col: 1, rowSpan: 1, colSpan: 1, text: '상세2' },
+      { row: 2, col: 0, rowSpan: 1, colSpan: 1, text: '합계' },
+      { row: 2, col: 1, rowSpan: 1, colSpan: 1, text: '100' },
+    ],
+  });
+  const theadMatch = spanned.html.match(/<thead>([\s\S]*?)<\/thead>/);
+  assert.ok(theadMatch && theadMatch[1].includes('상세2'), 'rowspan from row 0 must keep spanned rows inside <thead>');
+
+  // 6. Batch EXTRACTED.md preserves original document index when doc #1 fails
+  const kvs2 = new Map();
+  const batchActor = {
+    async init() {},
+    async getInput() {
+      return { documents: [{ base64: Buffer.from('corrupt').toString('base64') }, { sampleId: 'gov-rfp-hwpx' }] };
+    },
+    async charge() { return { chargedCount: 1 }; },
+    async pushData() {},
+    async setValue(k, v) { kvs2.set(k, v); },
+    async exit() {},
+  };
+  await runActorMain({ actor: batchActor, registerProcessSignals: false });
+  assert.match(String(kvs2.get('EXTRACTED.md')), /Document #2/);
 });
