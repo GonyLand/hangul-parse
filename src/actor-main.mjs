@@ -32,7 +32,7 @@ export async function chargePpeResult(Actor, result, { idempotencyKey, requestId
   return { charged: true };
 }
 
-export async function runActorMain({ actor, registerProcessSignals = true, shutdownTimeoutMs = 10_000 } = {}) {
+export async function runActorMain({ actor, registerProcessSignals = true, shutdownTimeoutMs = 20_000 } = {}) {
   const Actor = actor === undefined ? await loadApifyActorSdk() : actor;
   if (!Actor && /^(1|true)$/i.test(process.env.APIFY_IS_AT_HOME || '')) throw new Error('APIFY_SDK_REQUIRED');
   const isStandby = process.env.APIFY_META_ORIGIN === 'STANDBY' || process.env.HANGULPARSE_MODE === 'standby';

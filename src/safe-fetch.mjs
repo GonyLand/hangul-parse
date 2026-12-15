@@ -161,7 +161,6 @@ async function resolveAndPinPublicIp(hostname, lookupFn = dns.lookup, timeoutMs 
           err.unsupportedStatus = 'needs_input';
           reject(err);
         }, timeoutMs);
-        if (typeof dnsTimer.unref === 'function') dnsTimer.unref();
       }),
     ]);
   } catch (cause) {
@@ -305,7 +304,6 @@ function defaultHttpsRequest(parsedUrl, pinned, { timeoutMs, maxBytes, httpsRequ
       err.unsupportedStatus = 'needs_input';
       finishError(err);
     }, timeoutMs);
-    if (typeof wallTimer.unref === 'function') wallTimer.unref();
 
     req.on('error', (cause) => {
       const err = new Error(`REMOTE_FETCH_FAILED: ${cause?.code || cause?.message || 'unknown'}`);

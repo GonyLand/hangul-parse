@@ -216,7 +216,6 @@ test('safe-fetch disables connection pooling, destroys error/redirect streams, a
           };
           cb(res);
           interval = setInterval(() => res.emit('data', Buffer.from('a')), 15);
-          if (typeof interval.unref === 'function') interval.unref();
         };
         return req;
       },
