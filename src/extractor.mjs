@@ -1,7 +1,6 @@
-// @summary: Unified HangulParse extractDocument & extractForRag API with magic-byte detection, SSRF guard, zero-retention privacy, and PPE billing rules | last-verified: 2026-12-08
+// @summary: Unified HangulParse extractDocument & extractForRag API with magic-byte detection, DNS-pinned SSRF guard, and PPE billing rules | last-verified: 2026-12-15
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import net from 'node:net';
 import { isZipBuffer, readZip } from './zip.mjs';
 import { isCfbfBuffer } from './cfbf.mjs';
 import { parseHwpxBuffer } from './hwpx-parser.mjs';
@@ -9,6 +8,9 @@ import { parseHwp5Buffer } from './hwp5-parser.mjs';
 import { parseWithLibreOfficeFallback } from './fallback-libreoffice.mjs';
 import { renderMarkdownAndTree, buildRagChunks } from './rag-chunker.mjs';
 import { getSampleBuffer, BUILTIN_SAMPLES } from './samples.mjs';
+import { assertSafeRemoteUrl, fetchSafeRemoteBuffer } from './safe-fetch.mjs';
+
+export { assertSafeRemoteUrl };
 
 export const SCHEMA_VERSION = '1.0.0';
 export const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024; // 50 MB hard cap
@@ -56,52 +58,12 @@ export function detectDocumentFormat(buf) {
   return { format: 'unknown', mimeType: 'application/octet-stream' };
 }
 
-/**
- * SSRF protection: reject private, loopback, link-local, and cloud metadata hosts.
- */
-export function assertSafeRemoteUrl(rawUrl) {
-  let parsed;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    throw new Error('INVALID_URL');
-  }
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    throw new Error(`DISALLOWED_URL_PROTOCOL: ${parsed.protocol}`);
-  }
-  const host = parsed.hostname.toLowerCase();
-  if (
-    host === 'localhost' ||
-    host === 'metadata.google.internal' ||
-    host.endsWith('.local') ||
-    host.endsWith('.internal')
-  ) {
-    throw new Error(`SSRF_BLOCKED_HOST: ${host}`);
-  }
-  const ipVer = net.isIP(host);
-  if (ipVer === 4) {
-    const [a, b] = host.split('.').map(Number);
-    if (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 100 && b >= 64 && b <= 127)
-    ) {
-      throw new Error(`SSRF_BLOCKED_IPV4: ${host}`);
-    }
-  } else if (ipVer === 6) {
-    if (host === '::1' || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80')) {
-      throw new Error(`SSRF_BLOCKED_IPV6: ${host}`);
-    }
-  }
-  return parsed.toString();
-}
+async function resolveInputBuffer({ buffer, filePath, base64, fileUrl, url, sampleId, allowLocalFile = true, fetchRemote = fetchSafeRemoteBuffer }) {
+  const remoteUrl = (typeof fileUrl === 'string' && fileUrl.trim().length > 0)
+    ? fileUrl.trim()
+    : (typeof url === 'string' && url.trim().length > 0 ? url.trim() : '');
 
-async function resolveInputBuffer({ buffer, filePath, base64, url, sampleId, allowLocalFile = true }) {
-  if (sampleId && !buffer && !filePath && !base64 && !url) {
+  if (sampleId && !buffer && !filePath && !base64 && !remoteUrl) {
     const sample = getSampleBuffer(sampleId);
     if (!sample) {
       const err = new Error(`UNKNOWN_SAMPLE_ID: ${sampleId}. Available: ${Object.keys(BUILTIN_SAMPLES).join(', ')}`);
@@ -131,16 +93,12 @@ async function resolveInputBuffer({ buffer, filePath, base64, url, sampleId, all
     return { buf: fs.readFileSync(filePath), isSample: false };
   }
 
-  if (typeof url === 'string' && url.trim().length > 0) {
-    // DNS rebinding and redirects bypass the previous hostname-only check.
-    // Disable URL fetching until all connections are pinned to validated public IPs.
-    const err = new Error('REMOTE_URL_TEMPORARILY_DISABLED_USE_BASE64');
-    err.code = 'REMOTE_URL_DISABLED';
-    err.unsupportedStatus = 'needs_input';
-    throw err;
+  if (remoteUrl) {
+    const buf = await fetchRemote(remoteUrl, { maxBytes: MAX_DOCUMENT_BYTES });
+    return { buf, isSample: false };
   }
 
-  const err = new Error('NO_DOCUMENT_INPUT_PROVIDED (supply sampleId, base64, url, or filePath)');
+  const err = new Error('NO_DOCUMENT_INPUT_PROVIDED (supply fileUrl, url, base64, sampleId, or filePath)');
   err.code = 'MISSING_INPUT';
   err.unsupportedStatus = 'needs_input';
   throw err;

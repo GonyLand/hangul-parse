@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { extractDocument } from '../src/extractor.mjs';
+import { fetchSafeRemoteBuffer, isBlockedIp } from '../src/safe-fetch.mjs';
 import { getSampleBuffer } from '../src/samples.mjs';
 import { chargePpeResult, runActorMain } from '../src/actor-main.mjs';
 import { startServer } from '../src/mcp-server.mjs';
@@ -66,10 +68,117 @@ test('REST and MCP pass their own Apify request ID to billing', async () => {
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
-test('URL input is blocked before resolving redirects or private DNS', async () => {
-  for (const url of ['http://127.0.0.1/', 'http://[::1]/', 'https://example.com/']) {
+test('URL input blocks private/loopback/HTTP/DNS-rebind/redirect SSRF and allows pinned public HTTPS', async () => {
+  // Literal private, loopback, IPv4-mapped IPv6, and plaintext HTTP are blocked
+  for (const url of [
+    'http://127.0.0.1/',
+    'http://[::1]/',
+    'https://[::ffff:127.0.0.1]/doc.hwp',
+    'https://169.254.169.254/latest/meta-data',
+    'http://example.com/doc.hwpx',
+    'https://user:pass@example.com/doc.hwpx',
+  ]) {
     const result = await extractDocument({ sampleId: 'gov-rfp-hwpx', url });
     assert.equal(result.status, 'error');
     assert.equal(result.chargeable, false);
   }
+
+  assert.equal(isBlockedIp('::ffff:10.0.0.1'), true);
+  assert.equal(isBlockedIp('0:0:0:0:0:0:0:1'), true);
+  assert.equal(isBlockedIp('100.64.0.1'), true);
+  assert.equal(isBlockedIp('93.184.216.34'), false);
+
+  // DNS response containing any private IP is rejected
+  await assert.rejects(
+    fetchSafeRemoteBuffer('https://docs.example.org/a.hwpx', {
+      lookupFn: async () => [
+        { address: '93.184.216.34', family: 4 },
+        { address: '10.0.0.2', family: 4 },
+      ],
+    }),
+    /SSRF_BLOCKED_RESOLVED_IP/
+  );
+
+  // Redirect to private host is blocked before requesting it
+  await assert.rejects(
+    fetchSafeRemoteBuffer('https://docs.example.org/redirect.hwpx', {
+      lookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
+      requestFn: async () => ({ redirectLocation: 'https://169.254.169.254/latest/meta-data', statusCode: 302 }),
+    }),
+    /SSRF_BLOCKED_IP/
+  );
+
+  // Too many redirects blocked
+  await assert.rejects(
+    fetchSafeRemoteBuffer('https://docs.example.org/loop.hwpx', {
+      maxRedirects: 2,
+      lookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
+      requestFn: async () => ({ redirectLocation: 'https://docs.example.org/next.hwpx', statusCode: 302 }),
+    }),
+    /REMOTE_TOO_MANY_REDIRECTS/
+  );
+
+  // Valid pinned public HTTPS redirect -> downloads buffer and parses as chargeable customer document
+  const sampleBuf = getSampleBuffer('gov-rfp-hwpx').buffer;
+  let hopCount = 0;
+  const pinnedIps = [];
+  const extracted = await extractDocument({
+    sampleId: 'gov-rfp-hwpx',
+    fileUrl: 'https://api.apify.com/v2/key-value-stores/abc/records/upload.hwpx',
+    fetchRemote: (u, opts) =>
+      fetchSafeRemoteBuffer(u, {
+        ...opts,
+        lookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
+        requestFn: async (_parsed, pinned) => {
+          pinnedIps.push(pinned.address);
+          hopCount += 1;
+          if (hopCount === 1) {
+            return { redirectLocation: 'https://cdn.apify.com/files/upload.hwpx', statusCode: 302 };
+          }
+          return { statusCode: 200, buffer: sampleBuf };
+        },
+      }),
+  });
+  assert.equal(extracted.status, 'ok');
+  assert.equal(extracted.chargeable, true);
+  assert.deepEqual(pinnedIps, ['93.184.216.34', '93.184.216.34']);
+});
+
+test('Standby mode handles aborting/migrating gracefully and exits with code 0 once', async () => {
+  const prevOrigin = process.env.APIFY_META_ORIGIN;
+  const prevPort = process.env.ACTOR_STANDBY_PORT;
+  process.env.APIFY_META_ORIGIN = 'STANDBY';
+  process.env.ACTOR_STANDBY_PORT = '0';
+
+  const listeners = new Map();
+  const exits = [];
+  const actor = {
+    init: async () => {},
+    on: (ev, fn) => listeners.set(ev, fn),
+    exit: async (opts) => exits.push(opts),
+  };
+
+  try {
+    const handle = await runActorMain({ actor, registerProcessSignals: false });
+    assert.ok(listeners.has('aborting'));
+    assert.ok(listeners.has('migrating'));
+    listeners.get('aborting')();
+    listeners.get('migrating')(); // duplicate signal must be idempotent
+    await handle.shutdown('aborting');
+    assert.equal(exits.length, 1);
+    assert.equal(exits[0].exitCode, 0);
+  } finally {
+    if (prevOrigin === undefined) delete process.env.APIFY_META_ORIGIN;
+    else process.env.APIFY_META_ORIGIN = prevOrigin;
+    if (prevPort === undefined) delete process.env.ACTOR_STANDBY_PORT;
+    else process.env.ACTOR_STANDBY_PORT = prevPort;
+  }
+});
+
+test('Apify input schema exposes fileupload widget as primary field with sample prefill', () => {
+  const schema = JSON.parse(fs.readFileSync(new URL('../.actor/input_schema.json', import.meta.url), 'utf8'));
+  const keys = Object.keys(schema.properties);
+  assert.equal(keys[0], 'fileUrl');
+  assert.equal(schema.properties.fileUrl.editor, 'fileupload');
+  assert.equal(schema.properties.sampleId.prefill, 'gov-rfp-hwpx');
 });

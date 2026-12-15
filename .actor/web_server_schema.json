@@ -3,7 +3,7 @@
   "info": {
     "title": "HangulParse Korean HWP/HWPX Document Intelligence API",
     "version": "1.0.0",
-    "description": "Korean HWP and HWPX extraction. Platform storage policies may apply. URL inputs are temporarily disabled."
+    "description": "Korean HWP and HWPX extraction via HTTPS URL, Base64, or built-in samples. Platform storage policies may apply."
   },
   "paths": {
     "/health": {
@@ -28,6 +28,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "fileUrl": { "type": "string" },
                   "url": { "type": "string" },
                   "base64": { "type": "string" },
                   "sampleId": { "type": "string", "enum": ["gov-rfp-hwpx", "budget-table-hwp5", "statute-notice-hwpx"] },
@@ -53,6 +54,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "fileUrl": { "type": "string" },
                   "url": { "type": "string" },
                   "base64": { "type": "string" },
                   "sampleId": { "type": "string", "enum": ["gov-rfp-hwpx", "budget-table-hwp5", "statute-notice-hwpx"] },
