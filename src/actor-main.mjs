@@ -35,11 +35,12 @@ export async function chargePpeResult(Actor, result, { idempotencyKey, requestId
 export async function runActorMain({ actor, registerProcessSignals = true, shutdownTimeoutMs = 10_000 } = {}) {
   const Actor = actor === undefined ? await loadApifyActorSdk() : actor;
   if (!Actor && /^(1|true)$/i.test(process.env.APIFY_IS_AT_HOME || '')) throw new Error('APIFY_SDK_REQUIRED');
-  if (Actor) {
-    await Actor.init();
-  }
-
   const isStandby = process.env.APIFY_META_ORIGIN === 'STANDBY' || process.env.HANGULPARSE_MODE === 'standby';
+
+  if (Actor) {
+    // In Standby mode, disable SDK auto-exit/reboot so our single handler drains HTTP requests first.
+    await Actor.init(isStandby ? { gracefulShutdown: false } : {});
+  }
 
   if (isStandby) {
     const port = Number(
@@ -56,10 +57,10 @@ export async function runActorMain({ actor, registerProcessSignals = true, shutd
     });
 
     let shutdownPromise = null;
-    const shutdown = (reason) => {
+    const shutdown = (reason, { action = 'exit' } = {}) => {
       if (shutdownPromise) return shutdownPromise;
       shutdownPromise = (async () => {
-        console.log(JSON.stringify({ event: 'hangulparse_standby_shutting_down', reason }));
+        console.log(JSON.stringify({ event: 'hangulparse_standby_shutting_down', reason, action }));
         try {
           await new Promise((resolve) => {
             const timer = setTimeout(() => {
@@ -74,8 +75,12 @@ export async function runActorMain({ actor, registerProcessSignals = true, shutd
             if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections();
           });
         } finally {
-          if (Actor && typeof Actor.exit === 'function') {
-            await Actor.exit({ exitCode: 0, statusMessage: `Standby clean shutdown (${reason})` });
+          if (Actor) {
+            if (action === 'reboot' && typeof Actor.reboot === 'function') {
+              await Actor.reboot();
+            } else if (typeof Actor.exit === 'function') {
+              await Actor.exit({ exitCode: 0, statusMessage: `Standby clean shutdown (${reason})` });
+            }
           }
         }
       })();
@@ -83,12 +88,12 @@ export async function runActorMain({ actor, registerProcessSignals = true, shutd
     };
 
     if (Actor && typeof Actor.on === 'function') {
-      Actor.on('aborting', () => { void shutdown('aborting'); });
-      Actor.on('migrating', () => { void shutdown('migrating'); });
+      Actor.on('aborting', () => { void shutdown('aborting', { action: 'exit' }); });
+      Actor.on('migrating', () => { void shutdown('migrating', { action: 'reboot' }); });
     }
     if (registerProcessSignals) {
-      process.once('SIGTERM', () => { void shutdown('SIGTERM'); });
-      process.once('SIGINT', () => { void shutdown('SIGINT'); });
+      process.once('SIGTERM', () => { void shutdown('SIGTERM', { action: 'exit' }); });
+      process.once('SIGINT', () => { void shutdown('SIGINT', { action: 'exit' }); });
     }
     console.log(JSON.stringify({ event: 'hangulparse_standby_ready', port }));
     return { server, shutdown };

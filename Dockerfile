@@ -32,4 +32,4 @@ COPY README.md LICENSE THIRD_PARTY_NOTICES.md ./
 
 EXPOSE 8787
 
-CMD ["npm", "start"]
+CMD ["node", "src/actor-main.mjs"]

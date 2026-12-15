@@ -7,7 +7,7 @@
     "fileUrl": {
       "title": "Upload .hwp / .hwpx File",
       "type": "string",
-      "description": "Drag and drop or select a .hwp or .hwpx file (up to 50MB). Apify uploads it to temporary Key-Value Store and passes a secure HTTPS URL.",
+      "description": "Drag and drop or select a .hwp or .hwpx file (up to 50MB). Apify uploads it to Key-Value Store (retention follows your Apify storage settings) and passes a secure HTTPS URL.",
       "editor": "fileupload"
     },
     "url": {

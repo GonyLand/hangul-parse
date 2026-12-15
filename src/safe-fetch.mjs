@@ -136,7 +136,7 @@ export function assertSafeRemoteUrl(rawUrl) {
   return parseSafeRemoteUrl(rawUrl).toString();
 }
 
-async function resolveAndPinPublicIp(hostname, lookupFn = dns.lookup) {
+async function resolveAndPinPublicIp(hostname, lookupFn = dns.lookup, timeoutMs = DEFAULT_FETCH_TIMEOUT_MS) {
   const cleanHost = hostname.replace(/^\[|\]$/g, '');
   const literalVer = net.isIP(cleanHost);
   if (literalVer !== 0) {
@@ -150,13 +150,28 @@ async function resolveAndPinPublicIp(hostname, lookupFn = dns.lookup) {
   }
 
   let records;
+  let dnsTimer;
   try {
-    records = await lookupFn(cleanHost, { all: true, verbatim: true });
+    records = await Promise.race([
+      lookupFn(cleanHost, { all: true, verbatim: true }),
+      new Promise((_, reject) => {
+        dnsTimer = setTimeout(() => {
+          const err = new Error(`REMOTE_FETCH_TIMEOUT: DNS exceeded ${timeoutMs}ms`);
+          err.code = 'REMOTE_FETCH_TIMEOUT';
+          err.unsupportedStatus = 'needs_input';
+          reject(err);
+        }, timeoutMs);
+        if (typeof dnsTimer.unref === 'function') dnsTimer.unref();
+      }),
+    ]);
   } catch (cause) {
+    if (cause?.code === 'REMOTE_FETCH_TIMEOUT') throw cause;
     const err = new Error(`REMOTE_DNS_LOOKUP_FAILED: ${cause?.code || cause?.message || 'unknown'}`);
     err.code = 'REMOTE_DNS_LOOKUP_FAILED';
     err.unsupportedStatus = 'needs_input';
     throw err;
+  } finally {
+    if (dnsTimer) clearTimeout(dnsTimer);
   }
   if (!Array.isArray(records) || records.length === 0) {
     const err = new Error('REMOTE_DNS_EMPTY');
@@ -176,50 +191,70 @@ async function resolveAndPinPublicIp(hostname, lookupFn = dns.lookup) {
   return { address: preferred.address, family: preferred.family || net.isIP(preferred.address) };
 }
 
-function defaultHttpsRequest(parsedUrl, pinned, { timeoutMs, maxBytes }) {
+export function buildPinnedHttpsRequestOptions(parsedUrl, pinned) {
+  return {
+    protocol: parsedUrl.protocol,
+    hostname: parsedUrl.hostname,
+    port: parsedUrl.port ? Number(parsedUrl.port) : 443,
+    path: `${parsedUrl.pathname}${parsedUrl.search}`,
+    method: 'GET',
+    agent: false, // Disable connection pooling so every request uses its freshly validated pinned IP.
+    servername: parsedUrl.hostname,
+    headers: {
+      'user-agent': 'HangulParse/1.0 (+https://apify.com/kordata-labs/hangul-parse)',
+      accept: 'application/octet-stream, application/hwp+zip, application/x-hwp, */*',
+      connection: 'close',
+    },
+    lookup: (_host, opts, cb) => {
+      const callback = typeof opts === 'function' ? opts : cb;
+      const all = typeof opts === 'object' && opts !== null && Boolean(opts.all);
+      if (all) {
+        callback(null, [{ address: pinned.address, family: pinned.family }]);
+      } else {
+        callback(null, pinned.address, pinned.family);
+      }
+    },
+  };
+}
+
+function defaultHttpsRequest(parsedUrl, pinned, { timeoutMs, maxBytes, httpsRequestFn = https.request }) {
   return new Promise((resolve, reject) => {
     let settled = false;
+    let activeRes = null;
+    let wallTimer = null;
+
+    const cleanup = () => {
+      if (wallTimer) {
+        clearTimeout(wallTimer);
+        wallTimer = null;
+      }
+    };
+    const finishResolve = (val) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(val);
+    };
     const finishError = (err) => {
       if (settled) return;
       settled = true;
+      cleanup();
       reject(err);
     };
 
-    const req = https.request(
-      {
-        protocol: parsedUrl.protocol,
-        hostname: parsedUrl.hostname,
-        port: parsedUrl.port ? Number(parsedUrl.port) : 443,
-        path: `${parsedUrl.pathname}${parsedUrl.search}`,
-        method: 'GET',
-        servername: parsedUrl.hostname,
-        headers: {
-          'user-agent': 'HangulParse/1.0 (+https://apify.com/kordata-labs/hangul-parse)',
-          accept: 'application/octet-stream, application/hwp+zip, application/x-hwp, */*',
-        },
-        lookup: (_host, opts, cb) => {
-          const callback = typeof opts === 'function' ? opts : cb;
-          const all = typeof opts === 'object' && opts !== null && Boolean(opts.all);
-          if (all) {
-            callback(null, [{ address: pinned.address, family: pinned.family }]);
-          } else {
-            callback(null, pinned.address, pinned.family);
-          }
-        },
-      },
+    const req = httpsRequestFn(
+      buildPinnedHttpsRequestOptions(parsedUrl, pinned),
       (res) => {
+        activeRes = res;
         const statusCode = res.statusCode || 0;
         if ([301, 302, 303, 307, 308].includes(statusCode)) {
-          res.resume();
-          if (!settled) {
-            settled = true;
-            resolve({ redirectLocation: res.headers.location || null, statusCode });
-          }
+          res.destroy();
+          finishResolve({ redirectLocation: res.headers.location || null, statusCode });
           return;
         }
 
         if (statusCode < 200 || statusCode >= 300) {
-          res.resume();
+          res.destroy();
           const err = new Error(`REMOTE_HTTP_ERROR: HTTP ${statusCode}`);
           err.code = 'REMOTE_HTTP_ERROR';
           err.unsupportedStatus = 'needs_input';
@@ -250,9 +285,7 @@ function defaultHttpsRequest(parsedUrl, pinned, { timeoutMs, maxBytes }) {
           chunks.push(chunk);
         });
         res.on('end', () => {
-          if (settled) return;
-          settled = true;
-          resolve({ statusCode, buffer: Buffer.concat(chunks) });
+          finishResolve({ statusCode, buffer: Buffer.concat(chunks) });
         });
         res.on('error', (cause) => {
           const err = new Error(`REMOTE_STREAM_ERROR: ${cause?.message || 'unknown'}`);
@@ -263,13 +296,16 @@ function defaultHttpsRequest(parsedUrl, pinned, { timeoutMs, maxBytes }) {
       }
     );
 
-    req.setTimeout(timeoutMs, () => {
+    // Enforce total wall-clock timeout across connection, headers, and body streaming.
+    wallTimer = setTimeout(() => {
+      if (activeRes) activeRes.destroy();
       req.destroy();
       const err = new Error(`REMOTE_FETCH_TIMEOUT: exceeded ${timeoutMs}ms`);
       err.code = 'REMOTE_FETCH_TIMEOUT';
       err.unsupportedStatus = 'needs_input';
       finishError(err);
-    });
+    }, timeoutMs);
+    if (typeof wallTimer.unref === 'function') wallTimer.unref();
 
     req.on('error', (cause) => {
       const err = new Error(`REMOTE_FETCH_FAILED: ${cause?.code || cause?.message || 'unknown'}`);
@@ -293,6 +329,7 @@ export async function fetchSafeRemoteBuffer(
     maxRedirects = DEFAULT_MAX_REDIRECTS,
     lookupFn = dns.lookup,
     requestFn = defaultHttpsRequest,
+    httpsRequestFn = https.request,
   } = {}
 ) {
   const deadline = Date.now() + timeoutMs;
@@ -308,8 +345,15 @@ export async function fetchSafeRemoteBuffer(
     }
 
     const parsedUrl = parseSafeRemoteUrl(currentUrl);
-    const pinned = await resolveAndPinPublicIp(parsedUrl.hostname, lookupFn);
-    const res = await requestFn(parsedUrl, pinned, { timeoutMs: remainingMs, maxBytes });
+    const pinned = await resolveAndPinPublicIp(parsedUrl.hostname, lookupFn, remainingMs);
+    const afterDnsMs = deadline - Date.now();
+    if (afterDnsMs <= 0) {
+      const err = new Error(`REMOTE_FETCH_TIMEOUT: exceeded ${timeoutMs}ms`);
+      err.code = 'REMOTE_FETCH_TIMEOUT';
+      err.unsupportedStatus = 'needs_input';
+      throw err;
+    }
+    const res = await requestFn(parsedUrl, pinned, { timeoutMs: afterDnsMs, maxBytes, httpsRequestFn });
 
     if (res.redirectLocation !== undefined) {
       if (!res.redirectLocation) {
