@@ -1,6 +1,6 @@
 # HangulParse — Korean HWP / HWPX to RAG Markdown, Tables & Provenance JSON
 
-> Successful document parsing costs $0.02 per document on Apify; estimated pages have no extra charge. Built-in samples and failed parses have no document event. Document URL fetching is disabled. Apify Actor runs store input and output in platform storage; consult Apify's retention settings before submitting sensitive documents. Requests can incur platform start or usage charges. The hosted deployment may run a different version.
+> Successful document parsing costs $0.02 per document on Apify; estimated pages have no extra charge. Built-in samples and failed parses have no document event. Supports direct file upload in Apify Console, public HTTPS URLs (DNS-pinned SSRF protection), Base64 payloads, and Remote MCP. Apify Actor runs store input and output in platform storage; consult Apify's retention settings before submitting sensitive documents. Requests can incur platform start or usage charges. The hosted deployment may run a different version.
 
 **Deterministic Korean public-document parser for AI agents, RAG pipelines, MCP clients, and Apify Pay-Per-Event automation.**
 
@@ -169,8 +169,8 @@ npm run serve
 **Endpoints:**
 - `GET /health` — Health & Apify Standby readiness probe
 - `GET /v1/schema` — Full JSON output schema & pricing contract
-- `POST /v1/extract_document` — `{ base64 | sampleId }` → Markdown + tables + heading tree
-- `POST /v1/extract_for_rag` — `{ base64 | sampleId, maxChunkChars?, overlapChars? }` → RAG provenance chunks
+- `POST /v1/extract_document` — `{ fileUrl | url | base64 | sampleId }` → Markdown + tables + heading tree
+- `POST /v1/extract_for_rag` — `{ fileUrl | url | base64 | sampleId, maxChunkChars?, overlapChars? }` → RAG provenance chunks
 - `POST /mcp` — MCP JSON-RPC 2.0 Streamable HTTP (`extract_hwp`, `extract_document`, `extract_for_rag`, `get_schema`)
 
 ### 4. Apify Store Actor (Batch + Standby MCP · Pay-Per-Event)
@@ -183,7 +183,7 @@ npm run serve
 ## Security & Privacy Guarantees
 
 - **Storage**: Apify stores Actor inputs and outputs according to its policies; optional LibreOffice processing uses temporary files.
-- **Remote URLs**: Disabled pending safe DNS and redirect handling; use base64.
+- **Remote URLs**: Public HTTPS URLs only (`http://`, `file://`, credentials in URL, private/loopback/link-local/CGNAT/IPv4-mapped IPv6 ranges are blocked). DNS responses are validated across all resolved IPs, socket connections are pinned to the validated public IP, redirects are manually re-validated up to 3 hops, and downloads enforce a 50MB stream cap + 15s timeout.
 - **Remote File Isolation**: HTTP & MCP servers enforce `allowLocalFile: false` so remote callers cannot access local filesystem paths.
 
 ---

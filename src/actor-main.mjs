@@ -1,4 +1,4 @@
-// @summary: Apify Pay-Per-Event Actor entrypoint supporting both Batch Run and Standby MCP/HTTP Server modes | last-verified: 2026-12-08
+// @summary: Apify Pay-Per-Event Actor entrypoint supporting both Batch Run and Standby MCP/HTTP Server modes with graceful shutdown | last-verified: 2026-12-15
 import { pathToFileURL } from 'node:url';
 import { extractDocument, extractForRag } from './extractor.mjs';
 import { startServer } from './mcp-server.mjs';
@@ -32,14 +32,15 @@ export async function chargePpeResult(Actor, result, { idempotencyKey, requestId
   return { charged: true };
 }
 
-export async function runActorMain({ actor } = {}) {
+export async function runActorMain({ actor, registerProcessSignals = true, shutdownTimeoutMs = 20_000 } = {}) {
   const Actor = actor === undefined ? await loadApifyActorSdk() : actor;
   if (!Actor && /^(1|true)$/i.test(process.env.APIFY_IS_AT_HOME || '')) throw new Error('APIFY_SDK_REQUIRED');
-  if (Actor) {
-    await Actor.init();
-  }
-
   const isStandby = process.env.APIFY_META_ORIGIN === 'STANDBY' || process.env.HANGULPARSE_MODE === 'standby';
+
+  if (Actor) {
+    // In Standby mode, disable SDK auto-exit/reboot so our single handler drains HTTP requests first.
+    await Actor.init(isStandby ? { gracefulShutdown: false } : {});
+  }
 
   if (isStandby) {
     const port = Number(
@@ -48,14 +49,54 @@ export async function runActorMain({ actor } = {}) {
       process.env.APIFY_CONTAINER_PORT ||
       8787
     );
-    await startServer({
+    const { server } = await startServer({
       port,
       onCharge: async (result, requestId) => {
         await chargePpeResult(Actor, result, { requestId, requireRequestId: true });
       },
     });
+
+    let shutdownPromise = null;
+    const shutdown = (reason, { action = 'exit' } = {}) => {
+      if (shutdownPromise) return shutdownPromise;
+      shutdownPromise = (async () => {
+        console.log(JSON.stringify({ event: 'hangulparse_standby_shutting_down', reason, action }));
+        try {
+          await new Promise((resolve) => {
+            const timer = setTimeout(() => {
+              if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+              resolve();
+            }, shutdownTimeoutMs);
+            if (typeof timer.unref === 'function') timer.unref();
+            server.close(() => {
+              clearTimeout(timer);
+              resolve();
+            });
+            if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections();
+          });
+        } finally {
+          if (Actor) {
+            if (action === 'reboot' && typeof Actor.reboot === 'function') {
+              await Actor.reboot();
+            } else if (typeof Actor.exit === 'function') {
+              await Actor.exit({ exitCode: 0, statusMessage: `Standby clean shutdown (${reason})` });
+            }
+          }
+        }
+      })();
+      return shutdownPromise;
+    };
+
+    if (Actor && typeof Actor.on === 'function') {
+      Actor.on('aborting', () => { void shutdown('aborting', { action: 'exit' }); });
+      Actor.on('migrating', () => { void shutdown('migrating', { action: 'reboot' }); });
+    }
+    if (registerProcessSignals) {
+      process.once('SIGTERM', () => { void shutdown('SIGTERM', { action: 'exit' }); });
+      process.once('SIGINT', () => { void shutdown('SIGINT', { action: 'exit' }); });
+    }
     console.log(JSON.stringify({ event: 'hangulparse_standby_ready', port }));
-    return;
+    return { server, shutdown };
   }
 
   let failed = false;
@@ -68,14 +109,21 @@ export async function runActorMain({ actor } = {}) {
     if (Array.isArray(input.documents) && input.documents.length > 0) {
       for (const doc of input.documents) {
         items.push({
+          fileUrl: doc.fileUrl,
           url: doc.url,
           base64: doc.base64,
           sampleId: doc.sampleId,
         });
       }
-    } else if (input.url || input.base64 || input.sampleId) {
+    } else if (input.fileUrl || input.url || input.base64 || input.sampleId) {
       // The console supplies a default sampleId even when a customer supplies a document.
-      items.push({ url: input.url, base64: input.base64, sampleId: input.url || input.base64 ? undefined : input.sampleId });
+      const hasCustomerDoc = Boolean(input.fileUrl || input.url || input.base64);
+      items.push({
+        fileUrl: input.fileUrl,
+        url: input.url,
+        base64: input.base64,
+        sampleId: hasCustomerDoc ? undefined : input.sampleId,
+      });
     } else {
       // Zero-friction default: run built-in Korean RFP sample at $0
       items.push({ sampleId: 'gov-rfp-hwpx' });
@@ -83,9 +131,10 @@ export async function runActorMain({ actor } = {}) {
 
     const results = [];
     for (const [index, item] of items.entries()) {
+      const hasCustomerDoc = Boolean(item.fileUrl || item.url || item.base64);
       const req = {
         ...item,
-        sampleId: item.url || item.base64 ? undefined : item.sampleId,
+        sampleId: hasCustomerDoc ? undefined : item.sampleId,
         engine: input.engine || 'auto',
         includeChunks,
         maxChunkChars: input.maxChunkChars ?? 1200,

@@ -1,42 +1,52 @@
 {
   "title": "HangulParse Input",
-  "description": "Provide Base64 or a batch of documents, or try a built-in sample. Document events are free for samples; Apify start or usage charges may apply. URL input is temporarily disabled.",
+  "description": "Upload a .hwp/.hwpx file directly, paste a public HTTPS URL, or click Start right away to test a built-in Korean sample (no document event; Apify start or usage charges may apply).",
   "type": "object",
   "schemaVersion": 1,
   "properties": {
+    "fileUrl": {
+      "title": "Upload .hwp / .hwpx File",
+      "type": "string",
+      "description": "Drag and drop or select a .hwp or .hwpx file (up to 50MB). Apify uploads it to Key-Value Store (retention follows your Apify storage settings) and passes a secure HTTPS URL.",
+      "editor": "fileupload"
+    },
+    "url": {
+      "title": "Document HTTPS URL (.hwp / .hwpx)",
+      "type": "string",
+      "description": "Optional public HTTPS URL of a .hwp or .hwpx document (up to 50MB, DNS-pinned SSRF protection enabled).",
+      "editor": "textfield"
+    },
     "sampleId": {
       "title": "Built-In Korean Sample (no document event)",
       "type": "string",
-      "description": "Sample parsing does not incur a document event; Apify start or usage charges may apply. Ignored if url/base64/documents is provided.",
+      "description": "Try immediately with zero upload. Sample parsing does not incur a document event (Apify start or usage charges may apply). Automatically ignored when you upload a file or provide url/base64/documents.",
       "enum": ["gov-rfp-hwpx", "budget-table-hwp5", "statute-notice-hwpx"],
       "default": "gov-rfp-hwpx",
+      "prefill": "gov-rfp-hwpx",
       "editor": "select"
-    },
-    "url": {
-      "title": "Document URL (.hwp / .hwpx)",
-      "type": "string",
-      "description": "Temporarily disabled for security. Use Base64 instead.",
-      "editor": "textfield"
-    },
-    "base64": {
-      "title": "Document Base64 Payload",
-      "type": "string",
-      "description": "Base64-encoded document (up to 50MB). Apify may retain Actor inputs and outputs according to its storage policy.",
-      "editor": "textarea"
-    },
-    "documents": {
-      "title": "Batch Documents Array",
-      "type": "array",
-      "description": "Optional array of { url?, base64?, sampleId? } objects for multi-document batch extraction.",
-      "editor": "json"
     },
     "mode": {
       "title": "Extraction Mode",
       "type": "string",
-      "description": "Choose 'extract_document' for Markdown + tables + heading tree, or 'extract_for_rag' to also emit table-safe provenance chunks.",
+      "description": "Choose 'extract_for_rag' for Markdown + tables + provenance RAG chunks, or 'extract_document' for Markdown + tables + heading tree only.",
       "enum": ["extract_for_rag", "extract_document"],
       "default": "extract_for_rag",
-      "editor": "select"
+      "prefill": "extract_for_rag",
+      "editor": "select",
+      "sectionCaption": "Output & Advanced Options",
+      "sectionDescription": "Optional tuning for RAG chunking, base64 payloads, and multi-document batches."
+    },
+    "base64": {
+      "title": "Document Base64 Payload (Optional)",
+      "type": "string",
+      "description": "Base64-encoded document (up to 50MB) for programmatic callers. Apify may retain Actor inputs and outputs according to its storage policy.",
+      "editor": "textarea"
+    },
+    "documents": {
+      "title": "Batch Documents Array (Optional)",
+      "type": "array",
+      "description": "Optional array of { fileUrl?, url?, base64?, sampleId? } objects for multi-document batch extraction.",
+      "editor": "json"
     },
     "maxChunkChars": {
       "title": "Max RAG Chunk Size (chars)",

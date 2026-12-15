@@ -2,7 +2,7 @@
   "actorSpecification": 1,
   "name": "hangulparse-korean-hwp-rag-extractor",
   "title": "HangulParse — Korean HWP / HWPX to RAG Markdown & Tables API + MCP",
-  "description": "Korean HWP and HWPX extraction into Markdown and structured JSON. Apify may retain inputs and outputs. URL inputs are temporarily disabled; use base64.",
+  "description": "Extract Korean HWP/HWPX documents into RAG-ready Markdown, merged-cell tables, and provenance JSON via file upload, HTTPS URL, Base64, or Remote MCP. Apify may retain inputs and outputs.",
   "version": "1.0",
   "meta": {
     "templateId": "hangulparse-node-mcp"

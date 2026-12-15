@@ -1,4 +1,4 @@
-// @summary: Zero-dependency Remote MCP (JSON-RPC 2.0 Streamable HTTP) + REST API + Apify Standby Server for HangulParse | last-verified: 2026-12-08
+// @summary: Zero-dependency Remote MCP (JSON-RPC 2.0 Streamable HTTP) + REST API + Apify Standby Server for HangulParse | last-verified: 2026-12-15
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { extractDocument, extractForRag, getOutputSchema, SCHEMA_VERSION } from './extractor.mjs';
@@ -13,7 +13,8 @@ export const MCP_TOOLS = Object.freeze([
     inputSchema: {
       type: 'object',
       properties: {
-        url: { type: 'string', description: 'Temporarily disabled; use base64.' },
+        fileUrl: { type: 'string', description: 'Uploaded HTTPS file URL (e.g. Apify Key-Value Store URL) for a .hwp or .hwpx document.' },
+        url: { type: 'string', description: 'Public HTTPS URL of a .hwp or .hwpx document (DNS-pinned SSRF protection enforced).' },
         base64: { type: 'string', description: 'Base64-encoded binary contents of the .hwp or .hwpx document' },
         sampleId: {
           type: 'string',
@@ -32,7 +33,8 @@ export const MCP_TOOLS = Object.freeze([
     inputSchema: {
       type: 'object',
       properties: {
-        url: { type: 'string' },
+        fileUrl: { type: 'string', description: 'Uploaded HTTPS file URL for a .hwp or .hwpx document.' },
+        url: { type: 'string', description: 'Public HTTPS URL of a .hwp or .hwpx document.' },
         base64: { type: 'string' },
         sampleId: { type: 'string', enum: ['gov-rfp-hwpx', 'budget-table-hwp5', 'statute-notice-hwpx'] },
         includeChunks: { type: 'boolean', default: false },
@@ -48,7 +50,8 @@ export const MCP_TOOLS = Object.freeze([
     inputSchema: {
       type: 'object',
       properties: {
-        url: { type: 'string' },
+        fileUrl: { type: 'string', description: 'Uploaded HTTPS file URL for a .hwp or .hwpx document.' },
+        url: { type: 'string', description: 'Public HTTPS URL of a .hwp or .hwpx document.' },
         base64: { type: 'string' },
         sampleId: { type: 'string', enum: ['gov-rfp-hwpx', 'budget-table-hwp5', 'statute-notice-hwpx'] },
         maxChunkChars: { type: 'integer', default: 1200 },
@@ -145,6 +148,7 @@ async function handleMcpRpc(rpcReq, { onCharge, requestId }) {
 
     if (toolName === 'extract_hwp' || toolName === 'extract_document' || toolName === 'extract_for_rag') {
       const safeInput = {
+        fileUrl: args.fileUrl,
         url: args.url,
         base64: args.base64,
         sampleId: args.sampleId,
@@ -212,6 +216,7 @@ export function createHangulParseServer({ onCharge = null } = {}) {
       if (req.method === 'POST' && (pathname === '/v1/extract_document' || pathname === '/v1/extract_for_rag')) {
         const body = await readJsonBody(req);
         const safeInput = {
+          fileUrl: body.fileUrl,
           url: body.url,
           base64: body.base64,
           sampleId: body.sampleId,
